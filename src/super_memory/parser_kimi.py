@@ -97,14 +97,11 @@ def _content_text(content) -> str:
     return "\n".join(part for part in parts if part)
 
 
-def _append_message(turns: list[Turn], event: dict, ts: str) -> None:
-    envelope = event.get("message") or {}
-    message = envelope.get("message") or {}
-    meta = envelope.get("meta") or {}
+def _append_message(turns: list[Turn], message: dict, origin: dict, ts: str) -> None:
     role = message.get("role", "")
     if role not in ("user", "assistant", "tool"):
         return
-    if role == "user" and (meta.get("origin") or {}).get("kind", "user") != "user":
+    if role == "user" and origin.get("kind", "user") != "user":
         return
 
     text = _content_text(message.get("content"))
@@ -125,6 +122,28 @@ def _append_message(turns: list[Turn], event: dict, ts: str) -> None:
         if not isinstance(args, str):
             args = json.dumps(args, ensure_ascii=False)
         turns.append(Turn(role="tool", text=f"{name}: {_clip(args, MAX_TOOL_CHARS)}", ts=ts))
+
+
+def _append_loop_event(turns: list[Turn], event: dict, ts: str) -> None:
+    event_type = event.get("type")
+    if event_type == "content.part":
+        part = event.get("part") or {}
+        text = part.get("text", "") if part.get("type") == "text" else ""
+        if text.strip():
+            turns.append(Turn(role="assistant", text=_clip(text, MAX_MSG_CHARS), ts=ts))
+    elif event_type == "tool.call":
+        name = event.get("name", "?")
+        args = event.get("argsRaw")
+        if args is None:
+            args = event.get("args") or ""
+        if not isinstance(args, str):
+            args = json.dumps(args, ensure_ascii=False)
+        turns.append(Turn(role="tool", text=f"{name}: {_clip(args, MAX_TOOL_CHARS)}", ts=ts))
+    elif event_type == "tool.result":
+        result = event.get("result") or {}
+        output = _content_text(result.get("output"))
+        if output.strip():
+            turns.append(Turn(role="tool_output", text=_clip(output, MAX_TOOL_CHARS), ts=ts))
 
 
 def parse_file(path: Path, offset: int = 0) -> tuple[Transcript | None, int]:
@@ -155,9 +174,23 @@ def parse_file(path: Path, offset: int = 0) -> tuple[Transcript | None, int]:
             rec = json.loads(raw)
         except json.JSONDecodeError:
             continue
-        if rec.get("type") != "agent.message.appended":
-            continue
-        _append_message(turns, rec, _iso(rec.get("time")))
+        ts = _iso(rec.get("time"))
+        event_type = rec.get("type")
+        if event_type == "agent.message.appended":
+            envelope = rec.get("message") or {}
+            meta = envelope.get("meta") or {}
+            _append_message(
+                turns,
+                envelope.get("message") or {},
+                meta.get("origin") or {},
+                ts,
+            )
+        elif event_type == "context.append_message":
+            message = rec.get("message") or {}
+            _append_message(turns, message, message.get("origin") or {}, ts)
+        elif event_type == "context.append_loop_event":
+            event = rec.get("event") or {}
+            _append_loop_event(turns, event, _iso(rec.get("time") or event.get("startedAt")))
 
     if not turns and not cwd:
         return None, end_offset
