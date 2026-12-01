@@ -3,12 +3,12 @@
 Self-contained opencode harness adapter: intentionally shares no code with
 parser_codex.py so the two harnesses can evolve independently.
 
-Storage layout (two generations; the sqlite store is preferred when present):
+Storage layout (three generations; the sqlite store is preferred when present):
 
-  SQLite (current): ~/.local/share/opencode/opencode.db
-    session(id, project_id, directory, title, time_created, time_updated)
-    message(id, session_id, time_created, data JSON: role, time.created)
-    part(id, message_id, session_id, time_created, data JSON: type text|tool|...)
+  SQLite: ~/.local/share/opencode/opencode.db
+    Legacy tables: session, message, part
+    Current tables: session_v2, session_message, session_part
+    Messages and parts retain JSON payloads; current messages store role in the type column.
 
   Legacy JSON: ~/.local/share/opencode/storage/ (or $XDG_DATA_HOME/opencode/storage/)
     session/<projectID>/<sessionID>.json   metadata: directory, title, time.{created,updated}
@@ -118,7 +118,7 @@ def _append_part_turns(turns: list[Turn], role: str, ts: str, part: dict) -> Non
             turns.append(Turn(role=role, text=_clip(text, MAX_MSG_CHARS), ts=ts))
     elif ptype == "tool":
         state = part.get("state") or {}
-        name = part.get("tool", "?")
+        name = part.get("tool") or part.get("name") or "?"
         args = json.dumps(state.get("input") or {}, ensure_ascii=False)
         turns.append(Turn(role="tool", text=f"{name}: {_clip(args, MAX_TOOL_CHARS)}", ts=ts))
         out = state.get("output") or ""
@@ -193,20 +193,33 @@ def _connect(db_path: Path) -> sqlite3.Connection:
     return sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
 
 
+def _table_exists(conn: sqlite3.Connection, table: str) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+        (table,),
+    ).fetchone() is not None
+
+
 def find_db_sessions(db_path: Path) -> list[str]:
     """Unit keys for sessions in the sqlite store, digest worker sessions excluded."""
     if not db_path.is_file():
         return []
     conn = _connect(db_path)
     try:
-        rows = conn.execute("SELECT id, title FROM session ORDER BY time_created").fetchall()
+        sessions = {}
+        for table in ("session", "session_v2"):
+            if not _table_exists(conn, table):
+                continue
+            rows = conn.execute(f"SELECT id, title, time_created FROM {table}").fetchall()
+            for session_id, title, created in rows:
+                sessions[session_id] = (title, created)
     except sqlite3.Error:
         return []
     finally:
         conn.close()
     return [
         db_key(db_path, session_id)
-        for session_id, title in rows
+        for session_id, (title, _) in sorted(sessions.items(), key=lambda item: item[1][1])
         if not (title or "").startswith(DIGEST_TITLE_PREFIX)
     ]
 
@@ -215,10 +228,16 @@ def parse_db_session(db_path: Path, session_id: str, cursor_ms: int = 0) -> tupl
     """Parse one session from the sqlite store; same cursor semantics as parse_session."""
     conn = _connect(db_path)
     try:
-        row = conn.execute(
-            "SELECT directory, time_created, time_updated FROM session WHERE id = ?",
-            (session_id,),
-        ).fetchone()
+        row = None
+        for table in ("session_v2", "session"):
+            if not _table_exists(conn, table):
+                continue
+            row = conn.execute(
+                f"SELECT directory, time_created, time_updated FROM {table} WHERE id = ?",
+                (session_id,),
+            ).fetchone()
+            if row is not None:
+                break
         if row is None:
             return None, cursor_ms
         cwd, created, updated = row
@@ -226,24 +245,47 @@ def parse_db_session(db_path: Path, session_id: str, cursor_ms: int = 0) -> tupl
         if updated <= cursor_ms:
             return None, cursor_ms
 
+        messages = {}
+        if _table_exists(conn, "message"):
+            rows = conn.execute(
+                "SELECT id, time_created, data FROM message WHERE session_id = ?",
+                (session_id,),
+            ).fetchall()
+            for message_id, m_created, data in rows:
+                messages[message_id] = (m_created, 0, "", data)
+        if _table_exists(conn, "session_message"):
+            rows = conn.execute(
+                "SELECT id, time_created, seq, type, data FROM session_message WHERE session_id = ?",
+                (session_id,),
+            ).fetchall()
+            for message_id, m_created, seq, message_type, data in rows:
+                messages[message_id] = (m_created, seq, message_type, data)
+
         turns: list[Turn] = []
-        messages = conn.execute(
-            "SELECT id, time_created, data FROM message WHERE session_id = ? ORDER BY time_created",
-            (session_id,),
-        ).fetchall()
-        for message_id, m_created, data in messages:
+        has_old_parts = _table_exists(conn, "part")
+        has_v2_parts = _table_exists(conn, "session_part")
+        for message_id, (m_created, _, message_type, data) in sorted(
+            messages.items(), key=lambda item: (item[1][0], item[1][1], item[0])
+        ):
             try:
                 msg = json.loads(data)
             except json.JSONDecodeError:
                 continue
-            role = msg.get("role", "")
+            role = message_type or msg.get("role", "")
             if role not in ("user", "assistant"):
                 continue
             ts = _iso(msg.get("time", {}).get("created") or m_created)
-            parts = conn.execute(
-                "SELECT data FROM part WHERE message_id = ? ORDER BY time_created",
-                (message_id,),
-            ).fetchall()
+            parts = []
+            if has_v2_parts:
+                parts = conn.execute(
+                    "SELECT data FROM session_part WHERE message_id = ? ORDER BY ordinal",
+                    (message_id,),
+                ).fetchall()
+            if not parts and has_old_parts:
+                parts = conn.execute(
+                    "SELECT data FROM part WHERE message_id = ? ORDER BY time_created",
+                    (message_id,),
+                ).fetchall()
             for (part_data,) in parts:
                 try:
                     part = json.loads(part_data)
