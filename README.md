@@ -117,6 +117,14 @@ supermemory apply ──► ~/.super-memory/wiki/
 
 </details>
 
+### 交给 Agent 更新
+
+已经安装过的，把下面这句话发给你的 Agent：
+
+```text
+请更新本机已安装的 super-memory：先定位安装目录，保留我的配置、~/.super-memory 记忆数据和本地修改；如果是 Git 仓库，从 https://github.com/chaocai2001/super-memory 拉取最新 main，否则先询问我更新方式。然后运行 ./install.sh 更新本机接入和定时任务，最后用 .venv/bin/supermemory status 验证。不要强行覆盖本地修改；如有冲突先问我。
+```
+
 ### 手动安装
 
 ```bash

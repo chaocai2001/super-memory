@@ -118,6 +118,14 @@ Install super-memory from https://github.com/chaocai2001/super-memory by followi
 
 </details>
 
+### Update with your agent
+
+If super-memory is already installed, send this sentence to your agent:
+
+```text
+Update my existing super-memory installation. Locate the installation directory and preserve my configuration, ~/.super-memory memory data, and local changes. If it is a Git repository, pull the latest main from https://github.com/chaocai2001/super-memory; otherwise ask me how to update it. Then run ./install.sh to refresh the local integrations and scheduled job, and verify the installation with .venv/bin/supermemory status. Do not overwrite local changes; ask me about any conflicts.
+```
+
 ### Manual installation
 
 ```bash

@@ -6,6 +6,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 兼容新版 OpenCode 的 `session_v2` / `session_message` / `session_part` 存储结构，同时保留旧版 SQLite 和 JSON 解析；混合数据库按消息 ID 去重，避免新会话漏扫及转录重复。
+
+### Documentation
+
+- 中英文 README 增加通过 Agent 更新 super-memory 的操作指令，覆盖本地修改保护、代码更新、重新安装和结果验证。
+
 ## [0.1.0] - 2026-11-26
 
 ### Added
