@@ -6,13 +6,26 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-02
+
 ### Fixed
 
-- 兼容新版 OpenCode 的 `session_v2` / `session_message` / `session_part` 存储结构，同时保留旧版 SQLite 和 JSON 解析；混合数据库按消息 ID 去重，避免新会话漏扫及转录重复。
+- 兼容不再提供 `title` / `lastPrompt` 的新版 Kimi Code 会话状态，改为同时从 `wire.jsonl` 首条真实用户消息识别消化 worker，避免 worker 会话反复进入积压并产生无效调用；保留旧版状态和消息格式支持。
 
 ### Documentation
 
 - 中英文 README 增加通过 Agent 更新 super-memory 的操作指令，覆盖本地修改保护、代码更新、重新安装和结果验证。
+
+## [0.2.0] - 2026-12-01
+
+### Fixed
+
+- 兼容新版 Kimi Code 的 `context.append_message` 和 `context.append_loop_event` 日志事件，同时保留旧版嵌套消息解析，避免新会话被误标记为已消化。
+- 兼容新版 OpenCode 的 `session_v2` / `session_message` / `session_part` 存储结构，同时保留旧版 SQLite 和 JSON 解析；混合数据库按消息 ID 去重，避免新会话漏扫及转录重复。
+
+### Documentation
+
+- 中英文 README 增加演示视频和显式 MP4 播放链接。
 
 ## [0.1.0] - 2026-11-26
 
