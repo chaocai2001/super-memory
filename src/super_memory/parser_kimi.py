@@ -68,12 +68,43 @@ def _session_dir(wire_path: Path) -> Path:
     return wire_path.parent.parent.parent
 
 
+def _first_user_prompt(wire_path: Path) -> str:
+    try:
+        with open(wire_path, "rb") as fh:
+            chunk = fh.read(65536)
+    except OSError:
+        return ""
+    for raw in chunk.decode("utf-8", errors="ignore").splitlines():
+        try:
+            rec = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        event_type = rec.get("type")
+        if event_type == "agent.message.appended":
+            envelope = rec.get("message") or {}
+            message = envelope.get("message") or {}
+            origin = (envelope.get("meta") or {}).get("origin") or {}
+        elif event_type == "context.append_message":
+            message = rec.get("message") or {}
+            origin = message.get("origin") or {}
+        else:
+            continue
+        if message.get("role") != "user" or origin.get("kind", "user") != "user":
+            continue
+        text = _content_text(message.get("content"))
+        if text.strip():
+            return text
+    return ""
+
+
 def _is_digest_session(wire_path: Path) -> bool:
     state = _load_json(_session_dir(wire_path) / "state.json")
-    return any(
+    if any(
         str(state.get(key) or "").startswith(DIGEST_PROMPT_PREFIX)
         for key in ("title", "lastPrompt")
-    )
+    ):
+        return True
+    return _first_user_prompt(wire_path).startswith(DIGEST_PROMPT_PREFIX)
 
 
 def find_log_files(kimi_home: Path) -> list[Path]:

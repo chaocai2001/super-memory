@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from super_memory.cli import _collect_pending
-from super_memory.parser_kimi import parse_file
+from super_memory.parser_kimi import find_log_files, parse_file
 from super_memory.state import State
 
 
@@ -145,6 +145,48 @@ class ParserKimiTests(unittest.TestCase):
         rendered = "\n".join(turn.text for turn in transcript.turns)
         self.assertNotIn("automatic injection", rendered)
         self.assertNotIn("private reasoning", rendered)
+
+    def test_digest_sessions_are_excluded_from_current_and_legacy_wire_formats(self):
+        records = [
+            {
+                "type": "context.append_message",
+                "message": {
+                    "role": "user",
+                    "content": "super-memory digest current worker",
+                    "origin": {"kind": "user"},
+                },
+            },
+            {
+                "type": "agent.message.appended",
+                "message": {
+                    "message": {
+                        "role": "user",
+                        "content": [{"type": "text", "text": "super-memory digest legacy worker"}],
+                    },
+                    "meta": {"origin": {"kind": "user"}},
+                },
+            },
+        ]
+
+        for record in records:
+            with self.subTest(event_type=record["type"]):
+                self.write_records([record])
+                self.assertEqual(find_log_files(self.kimi_home), [])
+
+    def test_legacy_state_digest_fields_remain_supported(self):
+        self.write_records([{
+            "type": "context.append_message",
+            "message": {"role": "user", "content": "ordinary question", "origin": {"kind": "user"}},
+        }])
+        self.assertEqual(find_log_files(self.kimi_home), [self.wire_path])
+
+        for key in ("title", "lastPrompt"):
+            with self.subTest(key=key):
+                (self.session_dir / "state.json").write_text(json.dumps({
+                    "id": "session_test",
+                    key: "super-memory digest legacy worker",
+                }))
+                self.assertEqual(find_log_files(self.kimi_home), [])
 
     def test_incomplete_trailing_record_is_retried_without_duplicates(self):
         first = {
