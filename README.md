@@ -34,7 +34,7 @@ super-memory 给 AI agent 装上**跨会话、跨 harness 的长期记忆**：ag
 
 - 不同harness的会话被蒸馏进**同一个 wiki**：在 codex 里沉淀的决策，在 opencode 的新会话里直接可用，反之亦然。换 harness、混用 harness 都不再意味着记忆清零
 - 记忆是本地纯 markdown（`~/.super-memory/wiki/`），不绑定任何 harness 的私有格式——未来接入新 harness（或你自己换用新 agent），只要装上对应 skill 就能立刻继承全部历史记忆
-- 各 harness 的消化互不干扰又汇入一体：各自独立的解析器和增量游标（codex 按字节偏移、opencode 按 session 更新时间戳、Kimi Code 按 wire.jsonl 字节偏移、Claude Code 按项目 JSONL 字节偏移），产出遵循同一套 wiki 原则（一个事实一个页面、页面互链、来源可回溯），不会因为来源不同而割裂
+- 各 harness 的消化互不干扰又汇入一体：各自独立的解析器和增量游标（codex 按字节偏移、opencode 按 session/message/part 的最新活动时间戳、Kimi Code 按 wire.jsonl 字节偏移、Claude Code 按项目 JSONL 字节偏移），产出遵循同一套 wiki 原则（一个事实一个页面、页面互链、来源可回溯），不会因为来源不同而割裂
 
 **不只跨 harness，也跨机器——记忆是可迁移、可版本管理的个人资产。**
 
@@ -94,7 +94,7 @@ supermemory apply ──► ~/.super-memory/wiki/
 - **蒸馏由后台 agent 完成**：LLM 只做"判断"，不碰"存储"；`apply` 校验 ops schema 后落盘。普通任务开始只召回，不顺带消化；显式「记住 / 纠正」仍立即写入 wiki
 - **最终一致**：自动记忆通常在会话静默 10–15 分钟后可检索；睡眠、关机期间错过的调度会在唤醒或登录后补跑，原始日志和游标不会丢失
 - **确认契约**：只有被 agent 明确列入结果的 session 才推进游标，分批消化不丢数据、中断可续
-- **增量幂等**：codex 按字节偏移增量读取，opencode 按 session 更新时间戳、Kimi Code 按 wire.jsonl 字节偏移、Claude Code 按项目 JSONL 字节偏移增量读取；重复运行零重复工作，append 自动去重
+- **增量幂等**：codex 按字节偏移增量读取，opencode 按 session/message/part 的最新活动时间戳、Kimi Code 按 wire.jsonl 字节偏移、Claude Code 按项目 JSONL 字节偏移增量读取；重复运行零重复工作，append 自动去重
 - **零依赖**：Python ≥ 3.11 标准库实现，无第三方包
 
 ## 安装
@@ -214,7 +214,7 @@ launchctl print gui/$(id -u)/com.supermemory.digest      # 查看状态
   wiki/pages/<slug>.md   # 实体/主题页：front-matter(标题/摘要/来源) + 分节正文 + [[互链]]
   wiki/index.md          # 全局索引，由 front-matter 自动重建
   wiki/log.md            # 会话时间线
-  state.json             # 增量游标（codex/Kimi Code/Claude Code=字节偏移，opencode=session 更新时间戳；删除后全量重扫）
+  state.json             # 增量游标（codex/Kimi Code/Claude Code=字节偏移，opencode=session/message/part 最新活动时间戳；删除后全量重扫）
   digest.log             # 定时任务日志
   digest.lock            # 定时/手工调度单实例锁（文件可长期存在，锁由进程持有）
 ```

@@ -63,23 +63,31 @@ def _content_text(content) -> str:
 def _is_digest_session(path: Path) -> bool:
     try:
         with open(path, "rb") as fh:
-            chunk = fh.read(65536)
+            for raw in fh:
+                if not raw.endswith(b"\n"):
+                    break
+                try:
+                    rec = json.loads(raw.decode("utf-8", errors="replace"))
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(rec, dict) or rec.get("isSidechain") or rec.get("isMeta"):
+                    continue
+                if (rec.get("origin") or {}).get("kind") not in (None, "human"):
+                    continue
+                if rec.get("type") == "queue-operation":
+                    content = rec.get("content") or ""
+                    if isinstance(content, str) and content.strip():
+                        return content.startswith(DIGEST_PROMPT_PREFIX)
+                if rec.get("type") != "user":
+                    continue
+                message = rec.get("message") or {}
+                if message.get("role") != "user":
+                    continue
+                text = _content_text(message.get("content"))
+                if text.strip():
+                    return text.startswith(DIGEST_PROMPT_PREFIX)
     except OSError:
         return False
-    for raw in chunk.decode("utf-8", errors="ignore").splitlines():
-        try:
-            rec = json.loads(raw)
-        except json.JSONDecodeError:
-            continue
-        if rec.get("type") == "queue-operation":
-            content = rec.get("content") or ""
-            if isinstance(content, str) and content.strip():
-                return content.startswith(DIGEST_PROMPT_PREFIX)
-        if rec.get("type") != "user" or rec.get("isSidechain"):
-            continue
-        text = _content_text((rec.get("message") or {}).get("content"))
-        if text.strip():
-            return text.startswith(DIGEST_PROMPT_PREFIX)
     return False
 
 
@@ -128,10 +136,29 @@ def _append_user(turns: list[Turn], rec: dict, content, ts: str) -> None:
 def parse_file(path: Path, offset: int = 0) -> tuple[Transcript | None, int]:
     """Parse complete new JSONL records, retaining an incomplete trailing line."""
     size = path.stat().st_size
-    if offset >= size:
+    if offset > size:
+        offset = 0
+    if offset == size:
         return None, offset
 
+    session_id = path.stem
+    cwd = ""
+    started_at = ""
     with open(path, "rb") as fh:
+        # Session metadata belongs to the original main log, even on resumed reads.
+        for raw in fh:
+            if not raw.endswith(b"\n"):
+                break
+            try:
+                rec = json.loads(raw.decode("utf-8", errors="replace"))
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(rec, dict) or rec.get("isSidechain"):
+                continue
+            cwd = cwd or rec.get("cwd") or ""
+            started_at = started_at or rec.get("timestamp", "")[:19]
+            if cwd and started_at:
+                break
         fh.seek(offset)
         chunk = fh.read()
     if not chunk.endswith(b"\n"):
@@ -141,23 +168,16 @@ def parse_file(path: Path, offset: int = 0) -> tuple[Transcript | None, int]:
         chunk = chunk[:last_newline + 1]
     end_offset = offset + len(chunk)
 
-    session_id = path.stem
-    cwd = ""
-    started_at = ""
     turns: list[Turn] = []
 
-    for raw in chunk.decode("utf-8", errors="replace").splitlines():
+    for raw in chunk.split(b"\n"):
         try:
-            rec = json.loads(raw)
+            rec = json.loads(raw.decode("utf-8", errors="replace"))
         except json.JSONDecodeError:
             continue
-        if rec.get("isSidechain"):
+        if not isinstance(rec, dict) or rec.get("isSidechain"):
             continue
-        session_id = rec.get("sessionId") or rec.get("session_id") or session_id
-        cwd = rec.get("cwd") or cwd
         ts = rec.get("timestamp", "")[:19]
-        if not started_at and ts:
-            started_at = ts
         rtype = rec.get("type")
         if rtype not in ("user", "assistant"):
             continue

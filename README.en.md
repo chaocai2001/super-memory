@@ -35,7 +35,7 @@ Wed:  open any harness              ─┘    ↑
 
 - Sessions from different harnesses are distilled into **the same wiki**: what you work out in codex is directly usable in a new opencode session, and vice versa. Switching or mixing harnesses no longer means memory loss
 - Memory is local plain markdown (`~/.super-memory/wiki/`), not locked into any harness's private format — when a new harness is supported (or you switch to a new agent), installing its skill instantly inherits your entire history
-- Each harness digests independently yet converges into one: separate parsers and incremental cursors (codex by byte offset, opencode by session update timestamp, Kimi Code by wire.jsonl byte offset, Claude Code by project JSONL byte offset), but the output follows one set of wiki principles (one fact one page, cross-linked pages, traceable sources), so knowledge never fragments by origin
+- Each harness digests independently yet converges into one: separate parsers and incremental cursors (codex by byte offset, opencode by the latest session/message/part activity timestamp, Kimi Code by wire.jsonl byte offset, Claude Code by project JSONL byte offset), but the output follows one set of wiki principles (one fact one page, cross-linked pages, traceable sources), so knowledge never fragments by origin
 
 **Not just cross-harness, but cross-machine — your memory is a portable, versionable personal asset.**
 
@@ -95,7 +95,7 @@ Explicit remember/correction: the main agent writes immediately without waiting 
 - **Distillation is done by a background agent**: the LLM only "judges", never "stores"; `apply` writes to disk after validating the ops schema. Normal task startup recalls without digesting; explicit remember/correction requests still write immediately
 - **Eventual consistency**: automatic memories are usually searchable 10–15 minutes after a session becomes idle. Missed sleep/shutdown schedules are caught up after wake or login without losing source logs or cursors
 - **Acknowledgment contract**: the cursor advances only for sessions the agent explicitly lists in its results — batched digestion loses nothing, interruption is resumable
-- **Incremental and idempotent**: codex is read incrementally by byte offset, opencode by session update timestamp, Kimi Code by wire.jsonl byte offset, Claude Code by project JSONL byte offset; reruns do zero duplicate work, appends auto-dedupe
+- **Incremental and idempotent**: codex is read incrementally by byte offset, opencode by the latest session/message/part activity timestamp, Kimi Code by wire.jsonl byte offset, Claude Code by project JSONL byte offset; reruns do zero duplicate work, appends auto-dedupe
 - **Zero dependencies**: Python ≥ 3.11 standard library only, no third-party packages
 
 ## Installation

@@ -6,6 +6,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Codex 增量读取保留完整会话 ID、工作目录和开始时间，派生会话使用自身元数据，避免父会话覆盖及消化确认混淆。
+- Codex、Kimi Code 和 Claude Code 按实际 JSONL 换行边界解析，保留正文中的 Unicode 分行符和未写完的尾行，并在日志被截短后重新读取。
+- OpenCode 兼容直接保存在消息中的正文及工具结果，与新旧外部 part 记录合并去重；游标和静默检查包含消息及 part 的更新时间，并使用一致的 SQLite 读取快照。
+- Kimi Code 恢复旧版 `workDir` 工作目录字段；Claude Code 增量读取保留原始会话开始时间和工作目录。
+- Kimi Code 和 Claude Code 消化会话识别不再受 64 KiB 扫描窗口限制，并过滤非真实用户提示；OpenCode 同时排除消化会话的派生会话。
+
 ## [0.2.1] - 2026-12-02
 
 ### Fixed

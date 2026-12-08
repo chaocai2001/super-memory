@@ -71,29 +71,30 @@ def _session_dir(wire_path: Path) -> Path:
 def _first_user_prompt(wire_path: Path) -> str:
     try:
         with open(wire_path, "rb") as fh:
-            chunk = fh.read(65536)
+            for raw in fh:
+                if not raw.endswith(b"\n"):
+                    break
+                try:
+                    rec = json.loads(raw.decode("utf-8", errors="ignore"))
+                except json.JSONDecodeError:
+                    continue
+                event_type = rec.get("type")
+                if event_type == "agent.message.appended":
+                    envelope = rec.get("message") or {}
+                    message = envelope.get("message") or {}
+                    origin = (envelope.get("meta") or {}).get("origin") or {}
+                elif event_type == "context.append_message":
+                    message = rec.get("message") or {}
+                    origin = message.get("origin") or {}
+                else:
+                    continue
+                if message.get("role") != "user" or origin.get("kind", "user") != "user":
+                    continue
+                text = _content_text(message.get("content"))
+                if text.strip():
+                    return text
     except OSError:
         return ""
-    for raw in chunk.decode("utf-8", errors="ignore").splitlines():
-        try:
-            rec = json.loads(raw)
-        except json.JSONDecodeError:
-            continue
-        event_type = rec.get("type")
-        if event_type == "agent.message.appended":
-            envelope = rec.get("message") or {}
-            message = envelope.get("message") or {}
-            origin = (envelope.get("meta") or {}).get("origin") or {}
-        elif event_type == "context.append_message":
-            message = rec.get("message") or {}
-            origin = message.get("origin") or {}
-        else:
-            continue
-        if message.get("role") != "user" or origin.get("kind", "user") != "user":
-            continue
-        text = _content_text(message.get("content"))
-        if text.strip():
-            return text
     return ""
 
 
@@ -180,6 +181,8 @@ def _append_loop_event(turns: list[Turn], event: dict, ts: str) -> None:
 def parse_file(path: Path, offset: int = 0) -> tuple[Transcript | None, int]:
     """Parse complete new JSONL records, retaining an incomplete trailing line."""
     size = path.stat().st_size
+    if offset > size:
+        offset = 0
     if offset >= size:
         return None, offset
 
@@ -196,13 +199,13 @@ def parse_file(path: Path, offset: int = 0) -> tuple[Transcript | None, int]:
     session_dir = _session_dir(path)
     state = _load_json(session_dir / "state.json")
     session_id = state.get("id") or session_dir.name
-    cwd = state.get("cwd") or ""
+    cwd = state.get("cwd") or state.get("workDir") or ""
     started_at = _iso(state.get("createdAt"))
     turns: list[Turn] = []
 
-    for raw in chunk.decode("utf-8", errors="replace").splitlines():
+    for raw in chunk.split(b"\n"):
         try:
-            rec = json.loads(raw)
+            rec = json.loads(raw.decode("utf-8", errors="replace"))
         except json.JSONDecodeError:
             continue
         ts = _iso(rec.get("time"))

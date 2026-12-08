@@ -61,27 +61,49 @@ def find_log_files(sessions_dir: Path) -> list[Path]:
 
 
 def parse_file(path: Path, offset: int = 0) -> tuple[Transcript | None, int]:
-    """Parse new bytes of a rollout file starting at byte offset.
+    """Parse complete new records, reloading metadata for incremental reads.
 
     Returns (transcript, end_offset). transcript is None when the file
-    yielded no parseable new records.
+    yielded no parseable new records. An incomplete trailing line is retained
+    for the next read rather than included in end_offset.
     """
     size = path.stat().st_size
+    if offset > size:
+        offset = 0
     if offset >= size:
         return None, offset
 
-    session_id = path.stem.rsplit("-", 5)[-1] if "-" in path.stem else path.stem
+    session_id = path.stem
+    if path.stem.startswith("rollout-"):
+        session_id = "-".join(path.stem.rsplit("-", 5)[-5:])
     cwd = ""
     started_at = ""
+    seen_session_meta = False
     turns: list[Turn] = []
 
     with open(path, "rb") as fh:
+        header = fh.readline() if offset else b""
         fh.seek(offset)
         chunk = fh.read()
+    if not chunk.endswith(b"\n"):
+        last_newline = chunk.rfind(b"\n")
+        if last_newline < 0:
+            return None, offset
+        chunk = chunk[:last_newline + 1]
     end_offset = offset + len(chunk)
 
-    for raw in chunk.decode("utf-8", errors="replace").splitlines():
-        raw = raw.strip()
+    raw_lines = chunk.split(b"\n")
+    if header:
+        try:
+            metadata = json.loads(header)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            metadata = {}
+        if isinstance(metadata, dict) and metadata.get("type") == "session_meta":
+            # Restore session identity without replaying any earlier messages.
+            raw_lines.insert(0, header)
+
+    for raw in raw_lines:
+        raw = raw.decode("utf-8", errors="replace").strip()
         if not raw:
             continue
         try:
@@ -94,10 +116,13 @@ def parse_file(path: Path, offset: int = 0) -> tuple[Transcript | None, int]:
         ptype = payload.get("type") if isinstance(payload, dict) else None
         ts = rec.get("timestamp", "")[:19]
 
-        if rtype == "session_meta":
-            session_id = payload.get("session_id") or payload.get("id") or session_id
-            cwd = payload.get("cwd") or cwd
-            started_at = (payload.get("timestamp") or ts)[:19]
+        if rtype == "session_meta" and isinstance(payload, dict):
+            # Forked logs may contain copied parent metadata after their own header.
+            if not seen_session_meta:
+                session_id = payload.get("id") or payload.get("session_id") or session_id
+                cwd = payload.get("cwd") or cwd
+                started_at = (payload.get("timestamp") or ts)[:19]
+                seen_session_meta = True
             continue
 
         if rtype != "response_item" or not isinstance(payload, dict):
