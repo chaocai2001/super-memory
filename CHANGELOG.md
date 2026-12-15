@@ -17,7 +17,7 @@
 
 ### Documentation
 
-- 中英文 README 说明 Super-RSI 会话过滤、保留前缀用法、旧检查点保护及静态命令识别边界。已有 wiki 内容保持不变，不自动清理历史写入。
+- 中英文 README 说明 [Super-RSI](https://github.com/chaocai2001/super-rsi) 会话过滤、保留前缀用法、旧检查点保护及静态命令识别边界。已有 wiki 内容保持不变，不自动清理历史写入。
 
 ## [0.2.3] - 2026-12-15
 
