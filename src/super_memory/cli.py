@@ -13,6 +13,7 @@ from . import parser_claude, parser_codex, parser_kimi, parser_opencode
 from .distill import DistillError, distill, load_config, validate_ops
 from .search import build_injection, search
 from .state import DEFAULT_STATE_DIR, State
+from .session_filter import is_rsi_checkpoint
 from .wiki import DEFAULT_WIKI_DIR, WikiStore
 
 
@@ -144,6 +145,7 @@ def _collect_pending(state: State, limit: int = 0, sources: list[str] | None = N
             "date": _date_of(transcript.started_at),
             "cwd": transcript.cwd,
             "end_offset": end_cursor,
+            "start_offset": cursor,
             "turns": len(transcript.turns),
             "transcript": _render_unit(transcript, source),
         })
@@ -262,6 +264,43 @@ def cmd_pending(args) -> int:
     return 0
 
 
+def _is_excluded_checkpoint(meta: dict, discoveries: dict | None = None) -> bool:
+    key = meta.get("source_file") or ""
+    path = Path(key)
+    discoveries = discoveries if discoveries is not None else {}
+    if key.startswith(parser_opencode.DB_KEY_PREFIX):
+        db_path, _ = parser_opencode.split_db_key(key)
+        if db_path.is_file():
+            cache_key = ("opencode-db", db_path)
+            if cache_key not in discoveries:
+                discoveries[cache_key] = set(parser_opencode.find_db_sessions(db_path))
+            return key not in discoveries[cache_key]
+    elif path.suffix == ".json" and path.is_file():
+        root = path.parent.parent.parent
+        cache_key = ("opencode-json", root)
+        if cache_key not in discoveries:
+            discoveries[cache_key] = set(parser_opencode.find_sessions(root))
+        return path not in discoveries[cache_key]
+    if is_rsi_checkpoint(meta):
+        return True
+    if path.is_file() and path.suffix == ".jsonl":
+        try:
+            with path.open("rb") as handle:
+                header = json.loads(handle.readline())
+        except (OSError, ValueError):
+            return False
+        if isinstance(header, dict) and header.get("type") == "session_meta":
+            _, parent, internal = parser_codex._discovery_metadata(path)
+            if internal:
+                return True
+            if parent:
+                root = next((ancestor for ancestor in path.parents if ancestor.name == "sessions"), path.parent)
+                if root not in discoveries:
+                    discoveries[root] = set(parser_codex.find_log_files(root))
+                return path not in discoveries[root]
+    return False
+
+
 def cmd_apply(args) -> int:
     wiki = WikiStore(Path(args.wiki_dir))
     state = State(Path(args.state_dir) / "state.json")
@@ -281,9 +320,15 @@ def cmd_apply(args) -> int:
     acked = set()
 
     total_applied = 0
+    excluded = set()
+    discoveries = {}
     for result in results:
         session_id = result.get("session_id", "")
         meta = sessions_meta.get(session_id, {})
+        if _is_excluded_checkpoint(meta, discoveries):
+            excluded.add(session_id)
+            print(f"excluded internal learning session {session_id[:8]}")
+            continue
         sess_date = meta.get("date") or date_type.today().isoformat()
         try:
             clean = validate_ops(result)
@@ -304,10 +349,11 @@ def cmd_apply(args) -> int:
         if s["session_id"] in acked:
             state.mark_distilled(s["source_file"], s["end_offset"], s["session_id"])
     state.save()
-    leftover = len(checkpoint.get("sessions", [])) - len(acked & {s["session_id"] for s in checkpoint.get("sessions", [])})
+    leftover = len(checkpoint.get("sessions", [])) - len((acked | excluded) & {s["session_id"] for s in checkpoint.get("sessions", [])})
     print(f"applied {total_applied} ops across {len(results)} session(s); "
           f"{len(acked)} session(s) checkpointed" +
-          (f"; {leftover} pending session(s) NOT acknowledged, left for next run" if leftover else ""))
+          (f"; {leftover} pending session(s) NOT acknowledged, left for next run" if leftover else "") +
+          (f"; {len(excluded)} internal session(s) excluded" if excluded else ""))
     return 0
 
 

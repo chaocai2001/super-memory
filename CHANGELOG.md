@@ -6,6 +6,19 @@
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-15
+
+### Fixed
+
+- Codex、OpenCode、Kimi Code 和 Claude Code 排除首条真实任务以 `super-rsi review` / `super-rsi learning` 开头的内部评审、修订与专用学习会话；终端工具调用中的 `super-rsi auto` 也会排除整条会话，普通讨论、打印示例和工具输出不会触发排除。
+- 在日志发现阶段读取原始工具参数，避免长参数被转录截断后漏过过滤；OpenCode 同时检查内联、外部 part 和新旧 SQLite 记录，避免迁移后的空消息或错误结果遮住实际调用。
+- 剥离独立及合并的上下文消息，继续查找首条真实任务；OpenCode 还兼容 JSON 引号包装。已保存的增量游标不会绕过过滤，普通会话中后续出现的前缀不会误触发排除。
+- Codex 和 OpenCode 将排除结果传播到多级派生会话；`apply` 复查旧检查点的原始日志及发现结果，阻止内部会话写入 wiki 或推进其游标。
+
+### Documentation
+
+- 中英文 README 说明 Super-RSI 会话过滤、保留前缀用法、旧检查点保护及静态命令识别边界。已有 wiki 内容保持不变，不自动清理历史写入。
+
 ## [0.2.3] - 2026-12-15
 
 ### Added

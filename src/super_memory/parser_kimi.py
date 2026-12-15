@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from .session_filter import is_rsi_session
+
 MAX_TOOL_CHARS = 500
 MAX_MSG_CHARS = 2000
 MAX_TRANSCRIPT_CHARS = 12000
@@ -102,6 +104,8 @@ def _first_user_prompt(wire_path: Path) -> str:
 
 
 def _is_digest_session(wire_path: Path) -> bool:
+    if is_rsi_session(wire_path):
+        return True
     state = _load_json(_session_dir(wire_path) / "state.json")
     if any(
         str(state.get(key) or "").startswith(DIGEST_PROMPT_PREFIX)

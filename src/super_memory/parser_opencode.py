@@ -26,6 +26,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from .rsi_invocations import tool_runs_auto
+from .session_filter import is_rsi_prompt, task_text
+
 MAX_TOOL_CHARS = 500
 MAX_MSG_CHARS = 2000
 MAX_TRANSCRIPT_CHARS = 12000
@@ -37,16 +40,26 @@ DIGEST_PROMPT_PREFIXES = (
 )
 
 
-def _is_digest_prompt(text: str) -> bool:
-    text = text.strip()
-    if text.startswith('"'):
+def _task_prompt_text(text: str) -> str:
+    while True:
+        text = task_text(text)
+        if not text.startswith('"'):
+            return text
         try:
-            decoded = json.loads(text)
+            decoded, end = json.JSONDecoder().raw_decode(text)
         except json.JSONDecodeError:
-            return False
-        if isinstance(decoded, str):
-            text = decoded.lstrip()
-    return text.startswith(DIGEST_PROMPT_PREFIXES)
+            return text
+        if not isinstance(decoded, str):
+            return text
+        trailing = text[end:].strip()
+        if trailing and task_text(decoded):
+            return text
+        text = decoded + ("\n" + trailing if trailing else "")
+
+
+def _is_digest_prompt(text: str) -> bool:
+    text = _task_prompt_text(text)
+    return is_rsi_prompt(text) or text.startswith(DIGEST_PROMPT_PREFIXES)
 
 
 def default_storage_dir() -> Path:
@@ -114,7 +127,8 @@ def find_sessions(storage_dir: Path) -> list[Path]:
         sessions[session_id] = (data.get("title") or "", data.get("parentID"))
         metas.append((data.get("time", {}).get("created", 0), path, session_id))
         if not (data.get("title") or "").startswith(DIGEST_TITLE_PREFIX):
-            if _is_digest_prompt(_first_json_user_prompt(storage_dir, session_id)):
+            if (_is_digest_prompt(_first_json_user_prompt(storage_dir, session_id))
+                    or _json_runs_auto(storage_dir, session_id)):
                 digest_ids.add(session_id)
     excluded = _digest_session_ids(sessions, digest_ids)
     return [p for _, p, session_id in sorted(metas) if session_id not in excluded]
@@ -163,6 +177,16 @@ def _append_part_turns(turns: list[Turn], role: str, ts: str, part: dict) -> Non
         turns.append(Turn(role="tool_output", text=_clip(_tool_output(state), MAX_TOOL_CHARS), ts=ts))
 
 
+def _parts_run_auto(parts: list[dict]) -> bool:
+    return any(
+        part.get("type") == "tool" and tool_runs_auto(
+            part.get("tool") or part.get("name") or "",
+            (part.get("state") or {}).get("input") or {},
+        )
+        for part in parts
+    )
+
+
 def _inline_parts(msg: dict) -> list[dict]:
     parts = []
     if isinstance(msg.get("text"), str) and msg["text"].strip():
@@ -178,11 +202,11 @@ def _inline_parts(msg: dict) -> list[dict]:
 def _prompt_text(msg: dict, external: list[dict]) -> str:
     if msg.get("synthetic") or msg.get("isMeta"):
         return ""
-    return "\n".join(
+    return _task_prompt_text("\n".join(
         part.get("text") or ""
         for part in _merge_parts(_inline_parts(msg), external)
         if part.get("type") == "text" and not part.get("synthetic") and not part.get("ignored")
-    ).strip()
+    ))
 
 
 def _first_json_user_prompt(storage_dir: Path, session_id: str) -> str:
@@ -201,6 +225,21 @@ def _first_json_user_prompt(storage_dir: Path, session_id: str) -> str:
         if text:
             return text
     return ""
+
+
+def _json_runs_auto(storage_dir: Path, session_id: str) -> bool:
+    for path in (storage_dir / "message" / session_id).glob("*.json"):
+        msg = _load_json(path)
+        if not isinstance(msg, dict) or msg.get("role") != "assistant":
+            continue
+        parts = []
+        for part_path in sorted((storage_dir / "part" / (msg.get("id") or path.stem)).glob("*.json")):
+            part = _load_json(part_path)
+            if isinstance(part, dict):
+                parts.append(part)
+        if _parts_run_auto(_inline_parts(msg) + parts):
+            return True
+    return False
 
 
 def _part_key(part: dict) -> tuple:
@@ -370,16 +409,16 @@ def _db_messages(conn: sqlite3.Connection, session_id: str) -> dict[str, tuple]:
     return messages
 
 
-def _db_parts(conn: sqlite3.Connection, message_id: str) -> list[dict]:
+def _db_parts(conn: sqlite3.Connection, message_id: str, include_legacy: bool = False) -> list[dict]:
     rows = []
     if _table_exists(conn, "session_part"):
         rows = conn.execute(
             "SELECT data FROM session_part WHERE message_id = ? ORDER BY ordinal", (message_id,),
         ).fetchall()
-    if not rows and _table_exists(conn, "part"):
-        rows = conn.execute(
+    if (include_legacy or not rows) and _table_exists(conn, "part"):
+        rows.extend(conn.execute(
             "SELECT data FROM part WHERE message_id = ? ORDER BY time_created", (message_id,),
-        ).fetchall()
+        ).fetchall())
     parts = []
     for (data,) in rows:
         try:
@@ -389,6 +428,25 @@ def _db_parts(conn: sqlite3.Connection, message_id: str) -> list[dict]:
         if isinstance(part, dict):
             parts.append(part)
     return parts
+
+
+def _db_runs_auto(conn: sqlite3.Connection, session_id: str) -> bool:
+    for table in ("message", "session_message"):
+        if not _table_exists(conn, table):
+            continue
+        role_column = "type" if table == "session_message" else "''"
+        for message_id, role, data in conn.execute(
+            f"SELECT id, {role_column}, data FROM {table} WHERE session_id = ?", (session_id,),
+        ):
+            try:
+                msg = json.loads(data)
+            except (json.JSONDecodeError, TypeError):
+                continue
+            if not isinstance(msg, dict) or (role or msg.get("role")) != "assistant":
+                continue
+            if _parts_run_auto(_inline_parts(msg) + _db_parts(conn, message_id, include_legacy=True)):
+                return True
+    return False
 
 
 def _first_db_user_prompt(conn: sqlite3.Connection, session_id: str) -> str:
@@ -453,7 +511,8 @@ def find_db_sessions(db_path: Path) -> list[str]:
         digest_ids = {
             session_id for session_id, (title, _, _) in sessions.items()
             if not title.startswith(DIGEST_TITLE_PREFIX)
-            and _is_digest_prompt(_first_db_user_prompt(conn, session_id))
+            and (_is_digest_prompt(_first_db_user_prompt(conn, session_id))
+                 or _db_runs_auto(conn, session_id))
         }
     except sqlite3.Error:
         return []

@@ -7,6 +7,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .session_filter import is_rsi_session
+
 MAX_TOOL_CHARS = 500
 MAX_MSG_CHARS = 2000
 MAX_TRANSCRIPT_CHARS = 12000
@@ -62,6 +64,8 @@ def _content_text(content) -> str:
 
 
 def _is_digest_session(path: Path) -> bool:
+    if is_rsi_session(path):
+        return True
     try:
         with open(path, "rb") as fh:
             for raw in fh:

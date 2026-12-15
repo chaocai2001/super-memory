@@ -6,6 +6,8 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .session_filter import is_rsi_session
+
 DEFAULT_SESSIONS_DIR = Path.home() / ".codex" / "sessions"
 
 MAX_TOOL_CHARS = 500
@@ -59,6 +61,7 @@ def _is_wrapper_user_message(text: str) -> bool:
 
 
 def _discovery_metadata(path: Path) -> tuple[str, str | None, bool]:
+    rsi_session = is_rsi_session(path)
     session_id = path.stem
     if path.stem.startswith("rollout-"):
         session_id = "-".join(path.stem.rsplit("-", 5)[-5:])
@@ -99,10 +102,10 @@ def _discovery_metadata(path: Path) -> tuple[str, str | None, bool]:
                 text = _content_text(payload.get("content")).strip()
                 if not text or _is_wrapper_user_message(text) or text.startswith("# AGENTS.md instructions"):
                     continue
-                return session_id, parent_id, text.startswith(DIGEST_PROMPT_PREFIXES)
+                return session_id, parent_id, rsi_session or text.startswith(DIGEST_PROMPT_PREFIXES)
     except OSError:
         pass
-    return session_id, parent_id, False
+    return session_id, parent_id, rsi_session
 
 
 def find_log_files(sessions_dir: Path) -> list[Path]:
