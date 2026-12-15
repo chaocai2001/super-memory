@@ -6,6 +6,15 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SM="$REPO_DIR/.venv/bin/supermemory"
 IDLE_SECONDS="${SM_DIGEST_IDLE_SECONDS:-0}"
+WORKER="${SM_DIGEST_WORKER:-auto}"
+
+case "$WORKER" in
+    auto|codex|opencode|kimi|claude) ;;
+    *)
+        echo "SM_DIGEST_WORKER must be auto, codex, opencode, kimi, or claude" >&2
+        exit 2
+        ;;
+esac
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -86,18 +95,5 @@ elif [[ $PENDING_STATUS -ne 0 ]]; then
     exit "$PENDING_STATUS"
 fi
 
-if [[ -n "${CODEX_BIN:-}" ]] || command -v codex >/dev/null 2>&1 \
-        || [[ -x /Applications/ChatGPT.app/Contents/Resources/codex ]]; then
-    exec "$REPO_DIR/scripts/digest_codex.sh"
-elif command -v opencode >/dev/null 2>&1; then
-    exec "$REPO_DIR/scripts/digest_opencode.sh"
-elif command -v kimi >/dev/null 2>&1 \
-        || [[ -x "${KIMI_CODE_HOME:-$HOME/.kimi-code}/bin/kimi" ]]; then
-    exec "$REPO_DIR/scripts/digest_kimi.sh"
-elif [[ -n "${CLAUDE_BIN:-}" ]] || command -v claude >/dev/null 2>&1 \
-        || [[ -x "$HOME/.local/bin/claude" ]]; then
-    exec "$REPO_DIR/scripts/digest_claude.sh"
-else
-    echo "$(date '+%F %T') no codex, opencode, kimi, or claude CLI found; set CODEX_BIN, KIMI_BIN, or CLAUDE_BIN" >&2
-    exit 1
-fi
+# The supervisor retains fd 9 while workers run, including quota fallbacks.
+exec python3 "$REPO_DIR/scripts/digest_worker.py" "$WORKER" "$REPO_DIR"

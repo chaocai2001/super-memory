@@ -43,6 +43,7 @@ python3 -u -c '
 import json
 import sys
 
+failed = False
 for line in sys.stdin:
     try:
         event = json.loads(line)
@@ -78,6 +79,9 @@ for line in sys.stdin:
     elif kind == "result":
         print(flush=True)
         if event.get("is_error"):
-            print(event.get("result", "Claude Code digest failed"), file=sys.stderr, flush=True)
+            failed = True
+            error = event.get("error") or event.get("result", "Claude Code digest failed")
+            print(json.dumps({"type": "error", "error": error}, ensure_ascii=False), file=sys.stderr, flush=True)
+sys.exit(1 if failed else 0)
 '
 echo "$(date '+%F %T') digest finished"

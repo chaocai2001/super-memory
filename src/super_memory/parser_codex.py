@@ -11,6 +11,10 @@ DEFAULT_SESSIONS_DIR = Path.home() / ".codex" / "sessions"
 MAX_TOOL_CHARS = 500
 MAX_MSG_CHARS = 2000
 MAX_TRANSCRIPT_CHARS = 12000
+DIGEST_PROMPT_PREFIXES = (
+    "super-memory digest",
+    "你是 super-memory 记忆系统的无人值守消化 worker",
+)
 
 
 @dataclass
@@ -54,10 +58,72 @@ def _is_wrapper_user_message(text: str) -> bool:
     return head.startswith("<environment_context") or head.startswith("<app-context")
 
 
+def _discovery_metadata(path: Path) -> tuple[str, str | None, bool]:
+    session_id = path.stem
+    if path.stem.startswith("rollout-"):
+        session_id = "-".join(path.stem.rsplit("-", 5)[-5:])
+    parent_id = None
+    seen_meta = False
+    try:
+        with path.open("rb") as fh:
+            for raw in fh:
+                if not raw.endswith(b"\n"):
+                    break
+                try:
+                    record = json.loads(raw)
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    continue
+                if not isinstance(record, dict):
+                    continue
+                payload = record.get("payload") or {}
+                if not isinstance(payload, dict):
+                    continue
+                if record.get("type") == "session_meta" and not seen_meta:
+                    session_id = payload.get("id") or payload.get("session_id") or session_id
+                    parent_id = payload.get("parent_thread_id") or payload.get("forked_from_id")
+                    source = payload.get("source")
+                    if not parent_id and isinstance(source, dict):
+                        subagent = source.get("subagent")
+                        if isinstance(subagent, dict):
+                            spawn = subagent.get("thread_spawn")
+                            parent_id = subagent.get("parent_thread_id")
+                            if not parent_id and isinstance(spawn, dict):
+                                parent_id = spawn.get("parent_thread_id")
+                    if not parent_id and payload.get("session_id") != session_id:
+                        parent_id = payload.get("session_id")
+                    seen_meta = True
+                if record.get("type") != "response_item" or payload.get("type") != "message":
+                    continue
+                if payload.get("role") != "user":
+                    continue
+                text = _content_text(payload.get("content")).strip()
+                if not text or _is_wrapper_user_message(text) or text.startswith("# AGENTS.md instructions"):
+                    continue
+                return session_id, parent_id, text.startswith(DIGEST_PROMPT_PREFIXES)
+    except OSError:
+        pass
+    return session_id, parent_id, False
+
+
 def find_log_files(sessions_dir: Path) -> list[Path]:
     if not sessions_dir.is_dir():
         return []
-    return sorted(sessions_dir.rglob("*.jsonl"))
+    files = [(path, *_discovery_metadata(path)) for path in sorted(sessions_dir.rglob("*.jsonl"))]
+    children: dict[str, list[str]] = {}
+    roots = []
+    for _, session_id, parent_id, digest in files:
+        if digest:
+            roots.append(session_id)
+        if parent_id:
+            children.setdefault(parent_id, []).append(session_id)
+    excluded = set()
+    while roots:
+        session_id = roots.pop()
+        if session_id in excluded:
+            continue
+        excluded.add(session_id)
+        roots.extend(children.get(session_id, []))
+    return [path for path, session_id, _, _ in files if session_id not in excluded]
 
 
 def parse_file(path: Path, offset: int = 0) -> tuple[Transcript | None, int]:

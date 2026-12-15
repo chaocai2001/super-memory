@@ -194,7 +194,9 @@ launchctl kickstart gui/$(id -u)/com.supermemory.digest  # trigger immediately
 launchctl print gui/$(id -u)/com.supermemory.digest      # check status
 ```
 
-- `digest.sh` is the scheduler: it exits immediately when there is no ready backlog (zero token cost); with a backlog it selects codex (`codex exec --ephemeral`, no new session logs), then opencode (`opencode run`, digest sessions skipped by fixed title prefix), then Kimi Code (`kimi -p`, digest sessions skipped by fixed prompt prefix), then Claude Code (`claude -p --no-session-persistence`, worker sessions are not saved)
+- `digest.sh` is the scheduler: it exits immediately when there is no ready backlog (zero token cost); with a backlog it selects codex, then opencode, Kimi Code, and Claude Code. Codex uses `--ephemeral` and Claude uses `--no-session-persistence`; every worker's first prompt starts with `super-memory digest`. Parsers also recognize historical worker prompts, while OpenCode retains title detection. Codex and OpenCode exclude worker descendants. Filtering happens during discovery for both `pending` and `ingest`, including sessions with saved cursors.
+- Set `SM_DIGEST_WORKER=opencode` to select a preferred worker; supported values are `auto` (default), `codex`, `opencode`, `kimi`, and `claude`. An unavailable preferred worker or an ordinary error stops the run. Only confirmed quota exhaustion triggers fallback to other installed harnesses, each attempted at most once per run using its own CLI and model configuration. Log sources still include all detected harnesses. Set `OPENCODE_MODEL=provider/model` to select the OpenCode background model. Reinstalling preserves the launchd worker selection, `OPENCODE_BIN`, and `OPENCODE_MODEL`.
+- Exhausted harnesses have a persistent 24-hour cooldown and are skipped by subsequent triggers. Set `SM_DIGEST_QUOTA_COOLDOWN_SECONDS` to change the interval. State is saved in `~/.super-memory/digest-quota.json`; the cooldown does not imply a provider's actual quota reset time. Running `digest_<harness>.sh` directly bypasses the scheduler and cross-harness fallback.
 - macOS: `StartCalendarInterval` runs every 5 minutes and coalesces missed runs after sleep; `RunAtLoad=true` catches up after login/load. The default `SM_DIGEST_IDLE_SECONDS=600` defers active sessions without advancing their cursors
 - Linux: after user confirmation, configure these cron entries (replace `REPO_DIR` with the installation directory); `@reboot` catches up after shutdown, while the single-instance lock prevents overlap:
 
@@ -207,6 +209,7 @@ launchctl print gui/$(id -u)/com.supermemory.digest      # check status
 - Mutual exclusion: scheduled and manual `digest.sh` runs share `~/.super-memory/digest.lock`; a new trigger exits immediately when another worker is active
 - Logs: `~/.super-memory/digest.log`
 - codex CLI lookup order: `CODEX_BIN` env var → PATH → `/Applications/ChatGPT.app/Contents/Resources/codex`; Kimi CLI lookup order: `KIMI_BIN` env var → PATH → `${KIMI_CODE_HOME:-~/.kimi-code}/bin/kimi`; Claude CLI lookup order: `CLAUDE_BIN` env var → PATH → `~/.local/bin/claude`
+- opencode CLI lookup order: `OPENCODE_BIN` env var → PATH → `~/.opencode/bin/opencode`, including scheduled jobs with a minimal PATH.
 
 ## Data
 

@@ -6,6 +6,24 @@
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-15
+
+### Added
+
+- 支持通过 `SM_DIGEST_WORKER` 指定首选后台消化 worker，并在重新安装 launchd 配置时保留选择、OpenCode CLI 路径及 `OPENCODE_MODEL` 模型设置。
+- 后台调度确认额度耗尽后默认冷却当前 harness 24 小时，再使用其他已安装 harness 的原有配置；每轮每个 harness 最多尝试一次，会话处理上限在切换之间共享。普通错误和暂时限流不会触发额度切换。
+
+### Fixed
+
+- OpenCode 消化 worker 支持 `OPENCODE_BIN` 和用户目录中的 CLI，适配定时任务的精简 PATH；读取积压失败或 JSON 无效时明确报错。
+- 各 harness 统一后台提示标记；Codex 排除历史持久 worker 及其派生会话，OpenCode 在标题缺失或修改后仍从首条真实用户提示排除 worker。Kimi Code 和 Claude Code 兼容历史及带前导空白的 worker 提示，避免后台会话再次进入蒸馏积压。
+- OpenCode 兼容本机 CLI 将整条后台提示保存为 JSON 引号字符串的格式；实际运行会话改名后仍排除自身及派生会话。
+- Claude Code 和 OpenCode 的结构化错误结果正确返回失败状态，避免把额度耗尽误报为消化成功。
+
+### Documentation
+
+- 中英文 README 更新后台会话过滤、首选 worker、跨 harness 切换和额度冷却说明。
+
 ## [0.2.2] - 2026-12-08
 
 ### Fixed

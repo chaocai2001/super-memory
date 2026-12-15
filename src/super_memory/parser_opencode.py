@@ -31,6 +31,22 @@ MAX_MSG_CHARS = 2000
 MAX_TRANSCRIPT_CHARS = 12000
 
 DIGEST_TITLE_PREFIX = "super-memory digest"
+DIGEST_PROMPT_PREFIXES = (
+    DIGEST_TITLE_PREFIX,
+    "你是 super-memory 记忆系统的无人值守消化 worker",
+)
+
+
+def _is_digest_prompt(text: str) -> bool:
+    text = text.strip()
+    if text.startswith('"'):
+        try:
+            decoded = json.loads(text)
+        except json.JSONDecodeError:
+            return False
+        if isinstance(decoded, str):
+            text = decoded.lstrip()
+    return text.startswith(DIGEST_PROMPT_PREFIXES)
 
 
 def default_storage_dir() -> Path:
@@ -89,6 +105,7 @@ def find_sessions(storage_dir: Path) -> list[Path]:
         return []
     metas = []
     sessions = {}
+    digest_ids = set()
     for path in sessions_dir.glob("*/*.json"):
         data = _load_json(path)
         if data is None:
@@ -96,15 +113,19 @@ def find_sessions(storage_dir: Path) -> list[Path]:
         session_id = data.get("id") or path.stem
         sessions[session_id] = (data.get("title") or "", data.get("parentID"))
         metas.append((data.get("time", {}).get("created", 0), path, session_id))
-    excluded = _digest_session_ids(sessions)
+        if not (data.get("title") or "").startswith(DIGEST_TITLE_PREFIX):
+            if _is_digest_prompt(_first_json_user_prompt(storage_dir, session_id)):
+                digest_ids.add(session_id)
+    excluded = _digest_session_ids(sessions, digest_ids)
     return [p for _, p, session_id in sorted(metas) if session_id not in excluded]
 
 
-def _digest_session_ids(sessions: dict[str, tuple[str, str | None]]) -> set[str]:
+def _digest_session_ids(sessions: dict[str, tuple[str, str | None]],
+                        digest_ids: set[str] | None = None) -> set[str]:
     children: dict[str, list[str]] = {}
     roots = []
     for session_id, (title, parent_id) in sessions.items():
-        if title.startswith(DIGEST_TITLE_PREFIX):
+        if title.startswith(DIGEST_TITLE_PREFIX) or (digest_ids is not None and session_id in digest_ids):
             roots.append(session_id)
         if parent_id:
             children.setdefault(parent_id, []).append(session_id)
@@ -152,6 +173,34 @@ def _inline_parts(msg: dict) -> list[dict]:
     elif isinstance(content, list):
         parts.extend(part for part in content if isinstance(part, dict))
     return parts
+
+
+def _prompt_text(msg: dict, external: list[dict]) -> str:
+    if msg.get("synthetic") or msg.get("isMeta"):
+        return ""
+    return "\n".join(
+        part.get("text") or ""
+        for part in _merge_parts(_inline_parts(msg), external)
+        if part.get("type") == "text" and not part.get("synthetic") and not part.get("ignored")
+    ).strip()
+
+
+def _first_json_user_prompt(storage_dir: Path, session_id: str) -> str:
+    messages = []
+    for path in (storage_dir / "message" / session_id).glob("*.json"):
+        msg = _load_json(path)
+        if isinstance(msg, dict) and msg.get("role") == "user":
+            messages.append((msg.get("time", {}).get("created", 0), path.name, msg))
+    for _, name, msg in sorted(messages):
+        parts = []
+        for path in sorted((storage_dir / "part" / (msg.get("id") or Path(name).stem)).glob("*.json")):
+            part = _load_json(path)
+            if isinstance(part, dict):
+                parts.append(part)
+        text = _prompt_text(msg, parts)
+        if text:
+            return text
+    return ""
 
 
 def _part_key(part: dict) -> tuple:
@@ -306,6 +355,85 @@ def _db_activity(conn: sqlite3.Connection, session_id: str) -> int:
     return updated
 
 
+def _db_messages(conn: sqlite3.Connection, session_id: str) -> dict[str, tuple]:
+    messages = {}
+    if _table_exists(conn, "message"):
+        for message_id, created, data in conn.execute(
+            "SELECT id, time_created, data FROM message WHERE session_id = ?", (session_id,),
+        ):
+            messages[message_id] = (created, 0, "", data)
+    if _table_exists(conn, "session_message"):
+        for message_id, created, seq, role, data in conn.execute(
+            "SELECT id, time_created, seq, type, data FROM session_message WHERE session_id = ?", (session_id,),
+        ):
+            messages[message_id] = (created, seq, role, data)
+    return messages
+
+
+def _db_parts(conn: sqlite3.Connection, message_id: str) -> list[dict]:
+    rows = []
+    if _table_exists(conn, "session_part"):
+        rows = conn.execute(
+            "SELECT data FROM session_part WHERE message_id = ? ORDER BY ordinal", (message_id,),
+        ).fetchall()
+    if not rows and _table_exists(conn, "part"):
+        rows = conn.execute(
+            "SELECT data FROM part WHERE message_id = ? ORDER BY time_created", (message_id,),
+        ).fetchall()
+    parts = []
+    for (data,) in rows:
+        try:
+            part = json.loads(data)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if isinstance(part, dict):
+            parts.append(part)
+    return parts
+
+
+def _first_db_user_prompt(conn: sqlite3.Connection, session_id: str) -> str:
+    has_legacy = _table_exists(conn, "message")
+    has_current = _table_exists(conn, "session_message")
+    queries = []
+    params = []
+    if has_legacy:
+        query = "SELECT id, time_created, 0 AS seq, '' AS role, data FROM message WHERE session_id = ?"
+        params.append(session_id)
+        if has_current:
+            query += " AND id NOT IN (SELECT id FROM session_message WHERE session_id = ?)"
+            params.append(session_id)
+        queries.append(query)
+    if has_current:
+        queries.append("SELECT id, time_created, seq, type AS role, data FROM session_message "
+                       "WHERE session_id = ? AND (type = 'user' OR type IS NULL OR type = '')")
+        params.append(session_id)
+    if not queries:
+        return ""
+    query = " UNION ALL ".join(queries) + " ORDER BY time_created, seq, id"
+    for message_id, _, _, role, data in conn.execute(query, params):
+        try:
+            msg = json.loads(data)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if not isinstance(msg, dict) or (role or msg.get("role")) != "user":
+            continue
+        parts = _db_parts(conn, message_id)
+        text = _prompt_text(msg, parts)
+        if not text and has_legacy and has_current:
+            row = conn.execute("SELECT data FROM message WHERE id = ? AND session_id = ?",
+                               (message_id, session_id)).fetchone()
+            if row is not None:
+                try:
+                    legacy = json.loads(row[0])
+                except (json.JSONDecodeError, TypeError):
+                    legacy = None
+                if isinstance(legacy, dict):
+                    text = _prompt_text(legacy, parts)
+        if text:
+            return text
+    return ""
+
+
 def find_db_sessions(db_path: Path) -> list[str]:
     """Unit keys for SQLite sessions, excluding digest workers and descendants."""
     if not db_path.is_file():
@@ -316,15 +444,22 @@ def find_db_sessions(db_path: Path) -> list[str]:
         for table in ("session", "session_v2"):
             if not _table_exists(conn, table):
                 continue
-            parent = "parent_id" if "parent_id" in _table_columns(conn, table) else "NULL"
-            rows = conn.execute(f"SELECT id, title, time_created, {parent} FROM {table}").fetchall()
+            columns = _table_columns(conn, table)
+            parent = "parent_id" if "parent_id" in columns else "NULL"
+            title = "title" if "title" in columns else "NULL"
+            rows = conn.execute(f"SELECT id, {title}, time_created, {parent} FROM {table}").fetchall()
             for session_id, title, created, parent_id in rows:
                 sessions[session_id] = (title or "", created, parent_id)
+        digest_ids = {
+            session_id for session_id, (title, _, _) in sessions.items()
+            if not title.startswith(DIGEST_TITLE_PREFIX)
+            and _is_digest_prompt(_first_db_user_prompt(conn, session_id))
+        }
     except sqlite3.Error:
         return []
     finally:
         conn.close()
-    excluded = _digest_session_ids({sid: (row[0], row[2]) for sid, row in sessions.items()})
+    excluded = _digest_session_ids({sid: (row[0], row[2]) for sid, row in sessions.items()}, digest_ids)
     return [
         db_key(db_path, session_id)
         for session_id, _ in sorted(sessions.items(), key=lambda item: item[1][1])
@@ -353,25 +488,8 @@ def parse_db_session(db_path: Path, session_id: str, cursor_ms: int = 0) -> tupl
         if updated <= cursor_ms:
             return None, cursor_ms
 
-        messages = {}
-        if _table_exists(conn, "message"):
-            rows = conn.execute(
-                "SELECT id, time_created, data FROM message WHERE session_id = ?",
-                (session_id,),
-            ).fetchall()
-            for message_id, m_created, data in rows:
-                messages[message_id] = (m_created, 0, "", data)
-        if _table_exists(conn, "session_message"):
-            rows = conn.execute(
-                "SELECT id, time_created, seq, type, data FROM session_message WHERE session_id = ?",
-                (session_id,),
-            ).fetchall()
-            for message_id, m_created, seq, message_type, data in rows:
-                messages[message_id] = (m_created, seq, message_type, data)
-
+        messages = _db_messages(conn, session_id)
         turns: list[Turn] = []
-        has_old_parts = _table_exists(conn, "part")
-        has_v2_parts = _table_exists(conn, "session_part")
         for message_id, (m_created, _, message_type, data) in sorted(
             messages.items(), key=lambda item: (item[1][0], item[1][1], item[0])
         ):
@@ -383,24 +501,7 @@ def parse_db_session(db_path: Path, session_id: str, cursor_ms: int = 0) -> tupl
             if role not in ("user", "assistant"):
                 continue
             ts = _iso(msg.get("time", {}).get("created") or m_created)
-            parts = []
-            if has_v2_parts:
-                parts = conn.execute(
-                    "SELECT data FROM session_part WHERE message_id = ? ORDER BY ordinal",
-                    (message_id,),
-                ).fetchall()
-            if not parts and has_old_parts:
-                parts = conn.execute(
-                    "SELECT data FROM part WHERE message_id = ? ORDER BY time_created",
-                    (message_id,),
-                ).fetchall()
-            external = []
-            for (part_data,) in parts:
-                try:
-                    part = json.loads(part_data)
-                except json.JSONDecodeError:
-                    continue
-                external.append(part)
+            external = _db_parts(conn, message_id)
             for part in _merge_parts(_inline_parts(msg), external):
                 _append_part_turns(turns, role, ts, part)
     except sqlite3.Error:

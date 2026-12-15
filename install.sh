@@ -152,10 +152,27 @@ if [[ "$WITH_LAUNCHD" -eq 1 ]]; then
         step "注册 launchd 定时消化（每 5 分钟检查，登录/唤醒后补跑）"
         PLIST="$HOME/Library/LaunchAgents/com.supermemory.digest.plist"
         mkdir -p "$HOME/Library/LaunchAgents" "$HOME/.super-memory"
+        NEW_PLIST="$(mktemp "$HOME/Library/LaunchAgents/.supermemory.XXXXXX")"
         sed -e "s|@REPO_DIR@|$REPO_DIR|g" -e "s|@HOME@|$HOME|g" \
             -e "s|@KIMI_CODE_HOME@|$KIMI_CODE_HOME|g" \
             -e "s|@CLAUDE_CONFIG_DIR@|$CLAUDE_CONFIG_DIR|g" \
-            "$REPO_DIR/scripts/com.supermemory.digest.plist" > "$PLIST"
+            "$REPO_DIR/scripts/com.supermemory.digest.plist" > "$NEW_PLIST"
+        python3 - "$PLIST" "$NEW_PLIST" <<'PY'
+import plistlib
+import sys
+from pathlib import Path
+
+previous, current = map(Path, sys.argv[1:])
+data = plistlib.loads(current.read_bytes())
+if previous.is_file():
+    old_env = plistlib.loads(previous.read_bytes()).get("EnvironmentVariables", {})
+    env = data.setdefault("EnvironmentVariables", {})
+    for key in ("SM_DIGEST_WORKER", "OPENCODE_BIN", "OPENCODE_MODEL"):
+        if key in old_env:
+            env[key] = old_env[key]
+current.write_bytes(plistlib.dumps(data))
+PY
+        mv "$NEW_PLIST" "$PLIST"
         chmod +x "$REPO_DIR/scripts/digest.sh" "$REPO_DIR/scripts/digest_codex.sh" "$REPO_DIR/scripts/digest_opencode.sh" "$REPO_DIR/scripts/digest_kimi.sh" "$REPO_DIR/scripts/digest_claude.sh"
         launchctl bootout "gui/$(id -u)/com.supermemory.digest" 2>/dev/null || true
         launchctl bootstrap "gui/$(id -u)" "$PLIST"

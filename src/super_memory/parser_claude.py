@@ -12,6 +12,7 @@ MAX_MSG_CHARS = 2000
 MAX_TRANSCRIPT_CHARS = 12000
 
 DIGEST_PROMPT_PREFIX = "super-memory digest"
+DIGEST_PROMPT_PREFIXES = (DIGEST_PROMPT_PREFIX, "你是 super-memory 记忆系统的无人值守消化 worker")
 
 
 def default_claude_home() -> Path:
@@ -77,7 +78,7 @@ def _is_digest_session(path: Path) -> bool:
                 if rec.get("type") == "queue-operation":
                     content = rec.get("content") or ""
                     if isinstance(content, str) and content.strip():
-                        return content.startswith(DIGEST_PROMPT_PREFIX)
+                        return content.lstrip().startswith(DIGEST_PROMPT_PREFIXES)
                 if rec.get("type") != "user":
                     continue
                 message = rec.get("message") or {}
@@ -85,7 +86,7 @@ def _is_digest_session(path: Path) -> bool:
                     continue
                 text = _content_text(message.get("content"))
                 if text.strip():
-                    return text.startswith(DIGEST_PROMPT_PREFIX)
+                    return text.lstrip().startswith(DIGEST_PROMPT_PREFIXES)
     except OSError:
         return False
     return False

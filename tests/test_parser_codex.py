@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from super_memory.cli import _collect_pending, cmd_apply
-from super_memory.parser_codex import parse_file
+from super_memory.parser_codex import find_log_files, parse_file
 from super_memory.state import State
 
 
@@ -280,6 +280,61 @@ class ParserCodexTests(unittest.TestCase):
             ("tool", "apply_patch: patch text"), ("tool_output", "patched"),
         ])
         self.assertEqual(end, self.path.stat().st_size)
+
+    def test_digest_discovery_reads_first_genuine_prompt_without_size_cap(self):
+        wrappers = (
+            self.message("# AGENTS.md instructions\n" + "x" * 70000)
+            + self.message("<environment_context>automatic</environment_context>")
+            + self.message("<app-context>automatic</app-context>")
+        )
+        for prompt in (
+            "super-memory digest current worker",
+            "你是 super-memory 记忆系统的无人值守消化 worker。legacy",
+        ):
+            with self.subTest(prompt=prompt):
+                self.path.write_bytes(self.metadata() + wrappers + self.message("  " + prompt))
+                self.assertEqual(find_log_files(self.sessions_dir), [])
+                self.assertEqual(self.pending(State(self.state_path)), [])
+
+    def test_digest_descendants_are_excluded_but_ordinary_children_are_kept(self):
+        self.path.write_bytes(self.metadata() + self.message("super-memory digest root"))
+        child = self.sessions_dir / "child.jsonl"
+        grandchild = self.sessions_dir / "grandchild.jsonl"
+        child.write_bytes(self.record("session_meta", {
+            "id": "child", "parent_thread_id": self.session_id,
+        }) + self.message("ordinary child prompt"))
+        grandchild.write_bytes(self.record("session_meta", {
+            "id": "grandchild", "source": {"subagent": {"thread_spawn": {"parent_thread_id": "child"}}},
+        }) + self.message("ordinary grandchild prompt"))
+        nested_child = self.sessions_dir / "nested-child.jsonl"
+        nested_child.write_bytes(self.record("session_meta", {
+            "id": "nested-child", "source": {"subagent": {"parent_thread_id": self.session_id}},
+        }) + self.message("ordinary nested child prompt"))
+        ordinary = self.sessions_dir / "ordinary.jsonl"
+        ordinary.write_bytes(self.record("session_meta", {"id": "ordinary"}) + self.message("ordinary question"))
+        ordinary_child = self.sessions_dir / "ordinary-child.jsonl"
+        ordinary_child.write_bytes(self.record("session_meta", {
+            "id": "ordinary-child", "parent_thread_id": "ordinary",
+        }) + self.message("ordinary child question"))
+        self.assertEqual(set(find_log_files(self.sessions_dir)), {ordinary, ordinary_child})
+        self.assertEqual({item["session_id"] for item in self.pending(State(self.state_path))},
+                         {"ordinary", "ordinary-child"})
+
+    def test_digest_mention_in_ordinary_prompt_or_later_message_is_kept(self):
+        for prompt in ("Explain super-memory digest", "A quote: super-memory digest worker"):
+            with self.subTest(prompt=prompt):
+                self.path.write_bytes(self.metadata() + self.message(prompt)
+                                      + self.message("super-memory digest later"))
+                self.assertEqual(find_log_files(self.sessions_dir), [self.path])
+                self.assertEqual(len(self.pending(State(self.state_path))), 1)
+
+    def test_digest_discovery_ignores_malformed_and_incomplete_records(self):
+        prompt = self.message("super-memory digest worker")
+        self.path.write_bytes(self.metadata() + b"{malformed}\n[]\n" + prompt[:-1])
+        self.assertEqual(find_log_files(self.sessions_dir), [self.path])
+        with self.path.open("ab") as fh:
+            fh.write(b"\n")
+        self.assertEqual(find_log_files(self.sessions_dir), [])
 
 
 if __name__ == "__main__":

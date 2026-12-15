@@ -249,6 +249,35 @@ class ParserKimiTests(unittest.TestCase):
                 }))
                 self.assertEqual(find_log_files(self.kimi_home), [])
 
+    def test_legacy_and_indented_workers_stay_excluded_after_checkpoint(self):
+        for prompt in (
+            "你是 super-memory 记忆系统的无人值守消化 worker。严格执行协议二。",
+            "  \n super-memory digest worker",
+        ):
+            with self.subTest(prompt=prompt):
+                self.write_records([{
+                    "type": "context.append_message",
+                    "message": {"role": "user", "content": prompt},
+                }])
+                checkpoint = self.wire_path.stat().st_size
+                with self.wire_path.open("ab") as fh:
+                    fh.write((json.dumps({
+                        "type": "context.append_message",
+                        "message": {"role": "assistant", "content": "finished digest"},
+                    }) + "\n").encode())
+                state = State(Path(self.tempdir.name) / "state.json")
+                state.mark_distilled(str(self.wire_path), checkpoint, "session_test")
+                pending, deferred = _collect_pending(state, sources=["kimi"], kimi_home=self.kimi_home)
+                self.assertEqual((pending, deferred), ([], 0))
+                self.assertEqual(state.offset_for(str(self.wire_path)), checkpoint)
+
+    def test_quoted_worker_prompt_in_ordinary_question_is_not_excluded(self):
+        self.write_records([{
+            "type": "context.append_message",
+            "message": {"role": "user", "content": '请检查日志中的 "super-memory digest worker" 是否被正确过滤'},
+        }])
+        self.assertEqual(find_log_files(self.kimi_home), [self.wire_path])
+
     def test_digest_scan_handles_large_prologue_and_first_user_records(self):
         for event_type in ("context.append_message", "agent.message.appended"):
             for large_prologue in (False, True):

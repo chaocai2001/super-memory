@@ -193,7 +193,9 @@ launchctl kickstart gui/$(id -u)/com.supermemory.digest  # 立即触发
 launchctl print gui/$(id -u)/com.supermemory.digest      # 查看状态
 ```
 
-- `digest.sh` 是调度器：无 ready backlog 直接退出（零 token 消耗）；有积压时按 codex（`codex exec --ephemeral`，不产生新会话日志）→ opencode（`opencode run`，按固定标题前缀跳过消化会话）→ Kimi Code（`kimi -p`，按固定 prompt 前缀跳过消化会话）→ Claude Code（`claude -p --no-session-persistence`，不保存 worker 会话）的顺序选择 worker
+- `digest.sh` 是调度器：无 ready backlog 直接退出（零 token 消耗）；有积压时按 codex → opencode → Kimi Code → Claude Code 的顺序选择 worker。Codex 使用 `--ephemeral`，Claude 使用 `--no-session-persistence`；所有 worker 的首条提示统一以 `super-memory digest` 开头。解析器同时识别历史 worker 提示，OpenCode 还保留标题识别；Codex 和 OpenCode 连同 worker 的派生会话一起排除。过滤在日志发现阶段执行，对 `pending` 和 `ingest` 以及已有游标都生效。
+- `SM_DIGEST_WORKER=opencode` 可指定首选消化 worker；支持 `auto`（默认）、`codex`、`opencode`、`kimi`、`claude`。首选 worker 不可用或发生普通错误时会报错；确认额度耗尽后才尝试其他已安装的 harness，每个 harness 每轮最多尝试一次，并沿用各自的 CLI 和模型配置。日志来源仍自动覆盖所有 harness。可用 `OPENCODE_MODEL=provider/model` 固定 OpenCode 后台模型；worker 选择、`OPENCODE_BIN` 和 `OPENCODE_MODEL` 在重新安装 launchd 配置时保留。
+- 额度耗尽的 harness 默认冷却 24 小时，后续触发跳过它；可用 `SM_DIGEST_QUOTA_COOLDOWN_SECONDS` 调整秒数。冷却记录保存在 `~/.super-memory/digest-quota.json`，这段等待不代表服务商额度的实际重置时间。单独运行 `digest_<harness>.sh` 不经过调度器，也不执行跨 harness 切换。
 - macOS：`StartCalendarInterval` 每 5 分钟触发，睡眠唤醒后合并补跑；`RunAtLoad=true` 在登录/加载后补跑。默认 `SM_DIGEST_IDLE_SECONDS=600`，活跃会话只推迟、不推进游标
 - Linux：经用户确认后配置以下 cron（把 `REPO_DIR` 替换为安装目录）；`@reboot` 负责关机后的补跑，单实例锁避免与周期任务重叠：
 
@@ -206,6 +208,7 @@ launchctl print gui/$(id -u)/com.supermemory.digest      # 查看状态
 - 互斥：定时和手工 `digest.sh` 共用 `~/.super-memory/digest.lock`；已有 worker 运行时，新触发直接退出
 - 日志：`~/.super-memory/digest.log`
 - codex CLI 定位顺序：`CODEX_BIN` 环境变量 → PATH → `/Applications/ChatGPT.app/Contents/Resources/codex`；Kimi CLI 定位顺序：`KIMI_BIN` 环境变量 → PATH → `${KIMI_CODE_HOME:-~/.kimi-code}/bin/kimi`；Claude CLI 定位顺序：`CLAUDE_BIN` 环境变量 → PATH → `~/.local/bin/claude`
+- opencode CLI 定位顺序：`OPENCODE_BIN` 环境变量 → PATH → `~/.opencode/bin/opencode`，支持定时任务的精简 PATH。
 
 ## 数据
 

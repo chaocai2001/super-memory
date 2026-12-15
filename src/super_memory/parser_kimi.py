@@ -13,6 +13,7 @@ MAX_MSG_CHARS = 2000
 MAX_TRANSCRIPT_CHARS = 12000
 
 DIGEST_PROMPT_PREFIX = "super-memory digest"
+DIGEST_PROMPT_PREFIXES = (DIGEST_PROMPT_PREFIX, "你是 super-memory 记忆系统的无人值守消化 worker")
 
 
 def default_kimi_home() -> Path:
@@ -78,6 +79,8 @@ def _first_user_prompt(wire_path: Path) -> str:
                     rec = json.loads(raw.decode("utf-8", errors="ignore"))
                 except json.JSONDecodeError:
                     continue
+                if not isinstance(rec, dict):
+                    continue
                 event_type = rec.get("type")
                 if event_type == "agent.message.appended":
                     envelope = rec.get("message") or {}
@@ -105,7 +108,7 @@ def _is_digest_session(wire_path: Path) -> bool:
         for key in ("title", "lastPrompt")
     ):
         return True
-    return _first_user_prompt(wire_path).startswith(DIGEST_PROMPT_PREFIX)
+    return _first_user_prompt(wire_path).lstrip().startswith(DIGEST_PROMPT_PREFIXES)
 
 
 def find_log_files(kimi_home: Path) -> list[Path]:

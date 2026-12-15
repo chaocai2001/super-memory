@@ -383,6 +383,94 @@ class ParserOpenCodeDBTests(unittest.TestCase):
         found = {key.rsplit("#", 1)[1] for key in find_db_sessions(self.db_path)}
         self.assertEqual(found, {"ses_ordinary", "ses_ordinary_child"})
 
+    def test_db_worker_prompt_excluded_after_title_changes_in_both_schemas(self):
+        self.create_legacy_schema()
+        self.create_v2_schema()
+        for index, current in enumerate((False, True)):
+            sid = f"ses_worker_{index}"
+            if current:
+                self.add_v2_session(sid, title=None)
+                self.add_v2_message(sid, f"msg_worker_{index}", "user", 1, 1000, [{
+                    "type": "text", "text": "  super-memory digest " + "x" * 70000,
+                }])
+            else:
+                self.add_legacy_session(sid, title="Generated summary")
+                self.add_legacy_message(sid, f"msg_worker_{index}", "user", 1000, [{
+                    "type": "text", "text": "你是 super-memory 记忆系统的无人值守消化 worker。legacy",
+                }])
+        self.assertEqual(find_db_sessions(self.db_path), [])
+        state = State(Path(self.tempdir.name) / "state.json")
+        pending, _ = _collect_pending(state, sources=["opencode"], db_path=self.db_path)
+        self.assertEqual(pending, [])
+        self.assertEqual(state.files, {})
+
+    def test_db_inline_worker_prompt_excludes_descendants_with_missing_title(self):
+        self.create_v2_schema()
+        with self.connect() as conn:
+            conn.execute("ALTER TABLE session_v2 ADD COLUMN parent_id TEXT")
+            for sid, parent in (("root", None), ("child", "root"), ("grandchild", "child")):
+                conn.execute("INSERT INTO session_v2 VALUES (?, NULL, '/tmp', 1000, 2000, ?)", (sid, parent))
+        self.add_v2_message("root", "msg_root", "user", 1, 1000, [])
+        with self.connect() as conn:
+            conn.execute("UPDATE session_message SET data=? WHERE id='msg_root'", (
+                json.dumps({"content": "super-memory digest inline worker"}),
+            ))
+        self.assertEqual(find_db_sessions(self.db_path), [])
+
+    def test_db_first_genuine_user_ignores_synthetic_parts_and_keeps_quotes(self):
+        self.create_v2_schema()
+        self.add_v2_session("worker")
+        self.add_v2_message("worker", "msg_synthetic", "user", 1, 1000, [{
+            "type": "text", "text": "automatic context", "synthetic": True,
+        }])
+        self.add_v2_message("worker", "msg_worker", "user", 2, 2000, [{
+            "type": "text", "text": "super-memory digest worker",
+        }])
+        self.add_v2_session("ordinary")
+        self.add_v2_message("ordinary", "msg_question", "user", 1, 1000, [{
+            "type": "text", "text": "Explain the quoted super-memory digest prompt",
+        }])
+        self.add_v2_message("ordinary", "msg_later", "user", 2, 2000, [{
+            "type": "text", "text": "super-memory digest mentioned later",
+        }])
+        self.assertEqual(find_db_sessions(self.db_path), [db_key(self.db_path, "ordinary")])
+
+    def test_db_legacy_inline_prompt_survives_migration_with_missing_title_column(self):
+        self.create_legacy_schema()
+        self.create_v2_schema()
+        self.add_legacy_session("worker", title="Generated title")
+        self.add_v2_session("worker")
+        self.add_legacy_message("worker", "msg_worker", "user", 1000, [])
+        self.add_v2_message("worker", "msg_worker", "user", 1, 1000, [])
+        with self.connect() as conn:
+            conn.execute("ALTER TABLE session_v2 DROP COLUMN title")
+            conn.execute("UPDATE message SET data=? WHERE id='msg_worker'", (
+                json.dumps({"role": "user", "text": "super-memory digest legacy inline worker"}),
+            ))
+        self.assertEqual(find_db_sessions(self.db_path), [])
+
+    def test_db_json_quoted_worker_prompts_survive_title_changes(self):
+        self.create_legacy_schema()
+        self.create_v2_schema()
+        for current in (False, True):
+            for index, prefix in enumerate(parser_opencode.DIGEST_PROMPT_PREFIXES):
+                sid = f"quoted_{current}_{index}"
+                prompt = json.dumps(prefix + " 请执行协议二。", ensure_ascii=False)
+                if current:
+                    self.add_v2_session(sid, title="Renamed background session")
+                    self.add_v2_message(sid, f"msg_{sid}", "user", 1, 1000, [{"type": "text", "text": prompt}])
+                else:
+                    self.add_legacy_session(sid, title="Renamed background session")
+                    self.add_legacy_message(sid, f"msg_{sid}", "user", 1000, [{"type": "text", "text": prompt}])
+        self.add_v2_session("ordinary")
+        self.add_v2_message("ordinary", "msg_ordinary", "user", 1, 1000, [{
+            "type": "text", "text": json.dumps("Explain super-memory digest", ensure_ascii=False),
+        }])
+        self.assertEqual(find_db_sessions(self.db_path), [db_key(self.db_path, "ordinary")])
+        state = State(Path(self.tempdir.name) / "state.json")
+        pending, _ = _collect_pending(state, sources=["opencode"], db_path=self.db_path)
+        self.assertEqual([item["session_id"] for item in pending], ["ordinary"])
+
 
 class ParserOpenCodeJSONTests(unittest.TestCase):
     def setUp(self):
@@ -440,6 +528,70 @@ class ParserOpenCodeJSONTests(unittest.TestCase):
                 "id": sid, "title": title, "parentID": parent, "time": {"created": 1000},
             })
         self.assertEqual({p.stem for p in find_sessions(self.storage)}, {"ses_ordinary", "ses_ordinary_child"})
+
+    def test_json_worker_prompt_excludes_missing_title_and_descendants(self):
+        for sid, parent in (("worker", None), ("child", "worker"), ("grandchild", "child")):
+            self.write(f"session/project/{sid}.json", {
+                "id": sid, "parentID": parent, "directory": "/tmp", "time": {"created": 1000},
+            })
+        self.write("message/worker/msg_worker.json", {
+            "id": "msg_worker", "role": "user", "time": {"created": 1000},
+        })
+        self.write("part/msg_worker/part_worker.json", {
+            "type": "text", "text": "你是 super-memory 记忆系统的无人值守消化 worker。legacy",
+        })
+        self.assertEqual(find_sessions(self.storage), [])
+        state = State(Path(self.tempdir.name) / "state.json")
+        pending, _ = _collect_pending(state, sources=["opencode"], storage_dir=self.storage,
+                                      db_path=Path(self.tempdir.name) / "missing.db")
+        self.assertEqual(pending, [])
+        self.assertEqual(state.files, {})
+
+    def test_json_inline_worker_prompt_and_ordinary_quotes_are_distinguished(self):
+        for sid, text in (
+            ("worker", "  super-memory digest " + "x" * 70000),
+            ("ordinary", "Explain super-memory digest"),
+        ):
+            self.write(f"session/project/{sid}.json", {"id": sid, "title": "Generated title"})
+            self.write(f"message/{sid}/msg_{sid}.json", {
+                "id": f"msg_{sid}", "role": "user", "text": text, "time": {"created": 1000},
+            })
+            self.write(f"message/{sid}/msg_later.json", {
+                "role": "user", "text": "super-memory digest later", "time": {"created": 2000},
+            })
+        self.assertEqual([path.stem for path in find_sessions(self.storage)], ["ordinary"])
+
+    def test_json_first_user_skips_synthetic_and_malformed_messages(self):
+        self.write("session/project/worker.json", {"id": "worker"})
+        broken = self.storage / "message/worker/msg_broken.json"
+        broken.parent.mkdir(parents=True)
+        broken.write_text('{"role": "user"')
+        self.write("message/worker/msg_synthetic.json", {
+            "role": "user", "content": [{"type": "text", "text": "automatic", "synthetic": True}],
+            "time": {"created": 1000},
+        })
+        self.write("message/worker/msg_worker.json", {
+            "role": "user", "content": "super-memory digest worker", "time": {"created": 2000},
+        })
+        self.assertEqual(find_sessions(self.storage), [])
+
+    def test_json_quoted_worker_prompt_excluded_after_title_change(self):
+        for sid, prompt in (
+            ("worker", "super-memory digest 请执行协议二。"),
+            ("ordinary", "Explain the quoted super-memory digest prompt"),
+        ):
+            self.write(f"session/project/{sid}.json", {"id": sid, "title": "Renamed session"})
+            self.write(f"message/{sid}/msg_{sid}.json", {
+                "role": "user", "text": json.dumps(prompt, ensure_ascii=False), "time": {"created": 1000},
+            })
+        self.assertEqual([path.stem for path in find_sessions(self.storage)], ["ordinary"])
+
+    def test_quoted_prompt_with_following_question_is_kept(self):
+        self.write("session/project/ordinary.json", {"id": "ordinary"})
+        self.write("message/ordinary/msg_ordinary.json", {
+            "role": "user", "text": '"super-memory digest" 这个提示是什么意思？', "time": {"created": 1000},
+        })
+        self.assertEqual([path.stem for path in find_sessions(self.storage)], ["ordinary"])
 
 
 if __name__ == "__main__":

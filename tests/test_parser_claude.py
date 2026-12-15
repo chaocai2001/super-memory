@@ -166,6 +166,23 @@ class ParserClaudeTests(unittest.TestCase):
 
         self.assertEqual(find_log_files(self.claude_home), [self.path])
 
+    def test_legacy_and_indented_workers_stay_excluded_after_checkpoint(self):
+        for prompt in (
+            "你是 super-memory 记忆系统的无人值守消化 worker。严格执行协议二。",
+            "  \n super-memory digest worker",
+        ):
+            with self.subTest(prompt=prompt):
+                prefix = self.message(prompt)
+                self.path.write_bytes(prefix + self.message("finished digest", "assistant"))
+                state = State(self.state_path)
+                state.mark_distilled(str(self.path), len(prefix), self.session_id)
+                self.assertEqual(self.pending(state), [])
+                self.assertEqual(state.offset_for(str(self.path)), len(prefix))
+
+    def test_quoted_worker_prompt_in_ordinary_question_is_not_excluded(self):
+        self.path.write_bytes(self.message('请检查日志中的 "super-memory digest worker" 是否被正确过滤'))
+        self.assertEqual(find_log_files(self.claude_home), [self.path])
+
     def test_digest_partial_record_is_deferred_until_newline(self):
         prompt = self.message("super-memory digest worker")
         self.path.write_bytes(prompt[:-1])
