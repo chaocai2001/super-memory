@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .session_filter import is_rsi_session
+from .session_filter import is_rsi_session, task_text
 
 DEFAULT_SESSIONS_DIR = Path.home() / ".codex" / "sessions"
 
@@ -17,6 +19,11 @@ DIGEST_PROMPT_PREFIXES = (
     "super-memory digest",
     "你是 super-memory 记忆系统的无人值守消化 worker",
 )
+
+
+def default_sessions_dir() -> Path:
+    codex_home = os.environ.get("CODEX_HOME")
+    return Path(codex_home).expanduser() / "sessions" if codex_home else DEFAULT_SESSIONS_DIR
 
 
 @dataclass
@@ -33,6 +40,8 @@ class Transcript:
     started_at: str
     source_file: str
     turns: list[Turn] = field(default_factory=list)
+    read_offset: int = 0
+    source_sha256: str = ""
 
     def has_content(self) -> bool:
         return any(t.role in ("user", "assistant") for t in self.turns)
@@ -55,9 +64,10 @@ def _content_text(content) -> str:
     return "\n".join(p for p in parts if p)
 
 
-def _is_wrapper_user_message(text: str) -> bool:
-    head = text.lstrip()[:120]
-    return head.startswith("<environment_context") or head.startswith("<app-context")
+def _user_text(content) -> str:
+    text = task_text(_content_text(content))
+    # Older rollouts can have a standalone AGENTS header with no INSTRUCTIONS tags.
+    return "" if text.startswith("# AGENTS.md instructions") else text
 
 
 def _discovery_metadata(path: Path) -> tuple[str, str | None, bool]:
@@ -99,8 +109,8 @@ def _discovery_metadata(path: Path) -> tuple[str, str | None, bool]:
                     continue
                 if payload.get("role") != "user":
                     continue
-                text = _content_text(payload.get("content")).strip()
-                if not text or _is_wrapper_user_message(text) or text.startswith("# AGENTS.md instructions"):
+                text = _user_text(payload.get("content"))
+                if not text:
                     continue
                 return session_id, parent_id, rsi_session or text.startswith(DIGEST_PROMPT_PREFIXES)
     except OSError:
@@ -201,8 +211,9 @@ def parse_file(path: Path, offset: int = 0) -> tuple[Transcript | None, int]:
             role = payload.get("role", "")
             if role not in ("user", "assistant"):
                 continue
-            text = _content_text(payload.get("content"))
-            if not text or _is_wrapper_user_message(text):
+            content = payload.get("content")
+            text = _user_text(content) if role == "user" else _content_text(content)
+            if not text:
                 continue
             turns.append(Turn(role=role, text=_clip(text, MAX_MSG_CHARS), ts=ts))
         elif ptype in ("custom_tool_call", "function_call"):
@@ -224,6 +235,8 @@ def parse_file(path: Path, offset: int = 0) -> tuple[Transcript | None, int]:
             started_at=started_at,
             source_file=str(path),
             turns=turns,
+            read_offset=offset,
+            source_sha256=hashlib.sha256(chunk).hexdigest(),
         ),
         end_offset,
     )

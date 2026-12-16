@@ -1,0 +1,35 @@
+name: Publish super-memory v0.2.6
+
+on:
+  push:
+    tags:
+      - v0.2.6
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cat > release-notes.md <<'EOF'
+          本次补丁修复了会话漏记、已有记忆被覆盖，以及不同服务之间误用 API 密钥的问题。
+
+          ### 主要修复
+
+          - `ingest` 按服务选取凭据。重复创建 wiki 页面时，保留旧内容并向目标章节追加事实。
+          - `apply` 拒绝无效操作、未知会话 ID 和过期检查点。并发扫描不会回退已提交的进度，重试已提交的检查点也不会重复写入时间线。
+          - Codex 能提取环境说明后的用户请求。OpenCode 迁移记录可找回仅保存在旧表中的消息正文。
+          - 自定义会话目录参与自动发现，macOS 后台任务继承 `CODEX_HOME`。后台读取失败会报告错误，安装和卸载均支持空格及等号形式的 `--harness` 参数。
+
+          ### 验证与升级
+
+          - 157 项自动化测试通过。使用已安装 CLI 实测了写入、召回、重复确认和过期检查点拒绝。
+          - 更新现有仓库后，运行 `./install.sh` 刷新工具集成和 macOS 后台任务。历史上已被误标为已处理的会话需要单独回放。
+          EOF
+          gh release create v0.2.6 --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "super-memory v0.2.6" --notes-file release-notes.md

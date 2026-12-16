@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from dataclasses import dataclass, field
@@ -40,6 +41,8 @@ class Transcript:
     started_at: str
     source_file: str
     turns: list[Turn] = field(default_factory=list)
+    read_offset: int = 0
+    source_sha256: str = ""
 
     def has_content(self) -> bool:
         return any(t.role in ("user", "assistant") for t in self.turns)
@@ -242,6 +245,8 @@ def parse_file(path: Path, offset: int = 0) -> tuple[Transcript | None, int]:
             started_at=started_at,
             source_file=str(path),
             turns=turns,
+            read_offset=offset,
+            source_sha256=hashlib.sha256(chunk).hexdigest(),
         ),
         end_offset,
     )

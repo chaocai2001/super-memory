@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import time
@@ -28,22 +29,6 @@ def _non_negative_int(value: str) -> int:
     return parsed
 
 
-def _resolve_sources(selected: list[str] | None) -> list[str]:
-    """Explicit --source wins; otherwise auto-detect by data dir presence."""
-    if selected:
-        return list(dict.fromkeys(selected))
-    found = []
-    if parser_codex.DEFAULT_SESSIONS_DIR.is_dir():
-        found.append("codex")
-    if parser_opencode.default_storage_dir().is_dir() or parser_opencode.default_db_path().is_file():
-        found.append("opencode")
-    if parser_kimi.default_sessions_dir().is_dir():
-        found.append("kimi")
-    if parser_claude.default_projects_dir().is_dir():
-        found.append("claude")
-    return found or ["codex"]
-
-
 def _seed_db_cursors(state: State, db_keys: list[str]) -> None:
     """Carry legacy JSON-file cursors over to sqlite keys for already-distilled sessions."""
     legacy: dict[str, int] = {}
@@ -62,7 +47,7 @@ def _source_units(source: str, state: State, sessions_dir: Path | None, storage_
                   db_path: Path | None, kimi_home: Path | None,
                   claude_home: Path | None) -> list[tuple[str, str]]:
     if source == "codex":
-        cdir = sessions_dir or parser_codex.DEFAULT_SESSIONS_DIR
+        cdir = sessions_dir or parser_codex.default_sessions_dir()
         return [(str(p), "codex") for p in parser_codex.find_log_files(cdir)]
     if source == "kimi":
         khome = kimi_home or parser_kimi.default_kimi_home()
@@ -71,12 +56,21 @@ def _source_units(source: str, state: State, sessions_dir: Path | None, storage_
         chome = claude_home or parser_claude.default_claude_home()
         return [(str(p), "claude") for p in parser_claude.find_log_files(chome)]
     db = db_path or parser_opencode.default_db_path()
-    if db.is_file():
+    if (db_path is not None or storage_dir is None) and db.is_file():
         keys = parser_opencode.find_db_sessions(db)
         _seed_db_cursors(state, keys)
         return [(k, "opencode") for k in keys]
     odir = storage_dir or parser_opencode.default_storage_dir()
     return [(str(p), "opencode") for p in parser_opencode.find_sessions(odir)]
+
+
+def _discover_units(sources: list[str] | None, state: State, sessions_dir: Path | None,
+                    storage_dir: Path | None, db_path: Path | None, kimi_home: Path | None,
+                    claude_home: Path | None) -> list[tuple[str, str]]:
+    units = []
+    for source in dict.fromkeys(sources or ("codex", "opencode", "kimi", "claude")):
+        units.extend(_source_units(source, state, sessions_dir, storage_dir, db_path, kimi_home, claude_home))
+    return units
 
 
 def _parse_unit(key: str, source: str, cursor: int):
@@ -112,11 +106,10 @@ def _collect_pending(state: State, limit: int = 0, sources: list[str] | None = N
                      idle_seconds: int = 0) -> tuple[list[dict], int]:
     """Parse enabled sources past their saved cursors, optionally deferring active sessions."""
     pending = []
+    session_ids = set()
     deferred = 0
     now_ms = int(time.time() * 1000)
-    units: list[tuple[str, str]] = []
-    for source in _resolve_sources(sources):
-        units += _source_units(source, state, sessions_dir, storage_dir, db_path, kimi_home, claude_home)
+    units = _discover_units(sources, state, sessions_dir, storage_dir, db_path, kimi_home, claude_home)
     for key, source in units:
         if limit and len(pending) >= limit:
             break
@@ -139,7 +132,11 @@ def _collect_pending(state: State, limit: int = 0, sources: list[str] | None = N
         if transcript is None or not transcript.has_content():
             state.mark_distilled(key, end_cursor, transcript.session_id if transcript else "")
             continue
-        pending.append({
+        # Results identify sessions by ID; collect copied logs in separate batches.
+        if transcript.session_id in session_ids:
+            continue
+        session_ids.add(transcript.session_id)
+        entry = {
             "source_file": key,
             "session_id": transcript.session_id,
             "date": _date_of(transcript.started_at),
@@ -148,7 +145,11 @@ def _collect_pending(state: State, limit: int = 0, sources: list[str] | None = N
             "start_offset": cursor,
             "turns": len(transcript.turns),
             "transcript": _render_unit(transcript, source),
-        })
+        }
+        if source != "opencode":  # OpenCode cursors are timestamps, not byte offsets.
+            entry["read_offset"] = transcript.read_offset
+            entry["source_sha256"] = transcript.source_sha256
+        pending.append(entry)
     return pending, deferred
 
 
@@ -161,9 +162,7 @@ def cmd_ingest(args) -> int:
     db_path = Path(args.db_path).expanduser() if args.db_path else None
     kimi_home = Path(args.kimi_home).expanduser() if args.kimi_home else None
     claude_home = Path(args.claude_home).expanduser() if args.claude_home else None
-    units: list[tuple[str, str]] = []
-    for source in _resolve_sources(args.source):
-        units += _source_units(source, state, sessions_dir, storage_dir, db_path, kimi_home, claude_home)
+    units = _discover_units(args.source, state, sessions_dir, storage_dir, db_path, kimi_home, claude_home)
     if not units:
         print("No session logs found for enabled sources", file=sys.stderr)
         return 1
@@ -175,12 +174,12 @@ def cmd_ingest(args) -> int:
         except DistillError as e:
             print(f"error: {e}", file=sys.stderr)
             return 2
+        state.save()  # Persist any cursors migrated from legacy OpenCode storage.
 
     processed = skipped = failed = 0
     for key, source in units:
-        cursor = 0 if args.reprocess else state.offset_for(key)
-        if args.reprocess:
-            state.reset(key)
+        start = state.offset_for(key)
+        cursor = 0 if args.reprocess else start
         try:
             transcript, end_cursor = _parse_unit(key, source, cursor)
         except OSError as e:
@@ -189,7 +188,10 @@ def cmd_ingest(args) -> int:
             continue
 
         if transcript is None or not transcript.has_content():
-            state.mark_distilled(key, end_cursor, transcript.session_id if transcript else "")
+            if not args.dry_run and end_cursor != start:
+                with State.locked(state.path) as current:
+                    if current.offset_for(key) == start:
+                        current.mark_distilled(key, end_cursor, transcript.session_id if transcript else "")
             skipped += 1
             continue
 
@@ -214,16 +216,20 @@ def cmd_ingest(args) -> int:
             continue
 
         source_tag = f"session {transcript.session_id[:8]}, {sess_date}"
-        applied = wiki.apply_ops(result["ops"], source_tag, today=sess_date)
-        if result.get("log_entry"):
-            wiki.append_log(sess_date, transcript.cwd, result["log_entry"], transcript.session_id)
-        state.mark_distilled(key, end_cursor, transcript.session_id)
-        state.save()
+        with State.locked(state.path) as current:
+            if current.offset_for(key) != start:
+                print(f"skip {_display_name(key)}: cursor changed during ingest", file=sys.stderr)
+                skipped += 1
+                continue
+            applied = wiki.apply_ops(result["ops"], source_tag, today=sess_date)
+            if result.get("log_entry"):
+                wiki.append_log(sess_date, transcript.cwd, result["log_entry"], transcript.session_id,
+                                (key, getattr(transcript, "read_offset", cursor), end_cursor,
+                                 getattr(transcript, "source_sha256", "")))
+            current.mark_distilled(key, end_cursor, transcript.session_id)
         print(f"ingested {_display_name(key)}: {len(applied)} ops ({', '.join(applied) or 'none'})")
         processed += 1
 
-    if not args.dry_run:
-        state.save()
     print(f"\ndone: {processed} ingested, {skipped} unchanged, {failed} failed")
     return 0 if failed == 0 else 3
 
@@ -301,60 +307,135 @@ def _is_excluded_checkpoint(meta: dict, discoveries: dict | None = None) -> bool
     return False
 
 
+def _checkpoint_sessions(checkpoint: dict) -> dict[str, dict]:
+    if not isinstance(checkpoint, dict) or not isinstance(checkpoint.get("sessions"), list):
+        raise ValueError("checkpoint must contain a sessions list")
+    sessions = {}
+    for meta in checkpoint["sessions"]:
+        if not isinstance(meta, dict):
+            raise ValueError("checkpoint session must be an object")
+        for field in ("session_id", "source_file"):
+            if not isinstance(meta.get(field), str) or not meta[field].strip():
+                raise ValueError(f"checkpoint session needs a nonempty {field}")
+        for field in ("cwd", "date", "transcript"):
+            if field in meta and not isinstance(meta[field], str):
+                raise ValueError(f"checkpoint {field} must be a string")
+        for field in ("end_offset", "start_offset"):
+            if field == "start_offset" and field not in meta:  # Older checkpoints lack this field.
+                continue
+            if type(meta.get(field)) is not int or meta[field] < 0:
+                raise ValueError(f"checkpoint {field} must be a non-negative integer")
+        sid = meta["session_id"]
+        if sid in sessions:
+            raise ValueError(f"ambiguous session_id in checkpoint: {sid}")
+        sessions[sid] = meta
+    return sessions
+
+
+def _verify_checkpoint_source(meta: dict) -> None:
+    if "source_sha256" not in meta and "read_offset" not in meta:
+        return  # Older checkpoints and OpenCode snapshots.
+    start, end = meta.get("read_offset"), meta["end_offset"]
+    if type(start) is not int or not 0 <= start < end or not isinstance(meta.get("source_sha256"), str):
+        raise ValueError("invalid checkpoint byte range or digest")
+    digest = hashlib.sha256()
+    remaining = end - start
+    try:
+        with Path(meta["source_file"]).open("rb") as stream:
+            stream.seek(start)
+            while remaining:
+                chunk = stream.read(min(65536, remaining))
+                if not chunk:
+                    break
+                digest.update(chunk)
+                remaining -= len(chunk)
+    except FileNotFoundError:
+        # Archived logs can still be acknowledged from their saved transcript.
+        return
+    except (OSError, OverflowError) as e:
+        raise ValueError(f"cannot verify checkpoint source: {e}") from e
+    if remaining or digest.hexdigest() != meta["source_sha256"]:
+        raise ValueError("stale checkpoint: source contents changed; run pending again")
+
+
+def _apply_session(wiki: WikiStore, state_path: Path, meta: dict, result: dict) -> list[str]:
+    clean = validate_ops(result)
+    key, sid, end = meta["source_file"], meta["session_id"], meta["end_offset"]
+    with State.locked(state_path) as state:
+        current = state.offset_for(key)
+        if current == end and key in state.files:
+            return []  # Safe retry of an already acknowledged checkpoint.
+        start = meta.get("start_offset")
+        if (start is not None and current != start) or (start is None and current > end):
+            raise ValueError("stale checkpoint: cursor changed; run pending again")
+        _verify_checkpoint_source(meta)
+        date = meta.get("date") or date_type.today().isoformat()
+        applied = wiki.apply_ops(clean["ops"], f"session {sid[:8]}, {date}", today=date)
+        if clean["log_entry"]:
+            wiki.append_log(date, meta.get("cwd", ""), clean["log_entry"], sid,
+                            (key, meta.get("read_offset", start or 0), end, meta.get("source_sha256", "")))
+        state.mark_distilled(key, end, sid)
+    return applied
+
+
 def cmd_apply(args) -> int:
     wiki = WikiStore(Path(args.wiki_dir))
-    state = State(Path(args.state_dir) / "state.json")
+    state_path = Path(args.state_dir) / "state.json"
 
     try:
         ops_data = json.loads(Path(args.ops).read_text() if args.ops != "-" else sys.stdin.read())
         checkpoint = json.loads(Path(args.checkpoint).read_text())
-    except (OSError, json.JSONDecodeError) as e:
-        print(f"error: cannot read ops/checkpoint JSON: {e}", file=sys.stderr)
+        sessions_meta = _checkpoint_sessions(checkpoint)
+        if not isinstance(ops_data, dict):
+            raise ValueError("ops must be an object")
+        results = ops_data.get("sessions", [ops_data])
+        if not isinstance(results, list):
+            raise ValueError("ops sessions must be a list")
+        submitted = set()
+        for result in results:
+            sid = result.get("session_id") if isinstance(result, dict) else None
+            if not isinstance(sid, str) or not sid:
+                raise ValueError("each result needs a session_id")
+            if sid in submitted:
+                raise ValueError(f"duplicate session result: {sid}")
+            submitted.add(sid)
+    except (OSError, ValueError) as e:
+        print(f"error: invalid ops/checkpoint: {e}", file=sys.stderr)
         return 2
 
-    sessions_meta = {s["session_id"]: s for s in checkpoint.get("sessions", [])}
-
-    results = ops_data.get("sessions")
-    if results is None:
-        results = [ops_data]
     acked = set()
-
     total_applied = 0
+    failed = False
     excluded = set()
     discoveries = {}
     for result in results:
-        session_id = result.get("session_id", "")
-        meta = sessions_meta.get(session_id, {})
+        session_id = result["session_id"]
+        meta = sessions_meta.get(session_id)
+        if meta is None:
+            print(f"unknown session_id {session_id}: not in checkpoint", file=sys.stderr)
+            failed = True
+            continue
         if _is_excluded_checkpoint(meta, discoveries):
             excluded.add(session_id)
             print(f"excluded internal learning session {session_id[:8]}")
             continue
-        sess_date = meta.get("date") or date_type.today().isoformat()
         try:
-            clean = validate_ops(result)
-        except DistillError as e:
-            print(f"invalid ops for session {session_id[:8]}: {e}", file=sys.stderr)
+            applied = _apply_session(wiki, state_path, meta, result)
+        except (DistillError, ValueError, OSError) as e:
+            print(f"cannot apply session {session_id[:8]}: {e}", file=sys.stderr)
+            failed = True
             continue
-        source_tag = f"session {session_id[:8]}, {sess_date}"
-        applied = wiki.apply_ops(clean["ops"], source_tag, today=sess_date)
-        if clean.get("log_entry"):
-            wiki.append_log(sess_date, meta.get("cwd", ""), clean["log_entry"], session_id)
-        if session_id:
-            acked.add(session_id)
+        acked.add(session_id)
         total_applied += len(applied)
         if applied:
             print(f"session {session_id[:8]}: {', '.join(applied)}")
 
-    for s in checkpoint.get("sessions", []):
-        if s["session_id"] in acked:
-            state.mark_distilled(s["source_file"], s["end_offset"], s["session_id"])
-    state.save()
-    leftover = len(checkpoint.get("sessions", [])) - len((acked | excluded) & {s["session_id"] for s in checkpoint.get("sessions", [])})
+    leftover = len(sessions_meta) - len(acked) - len(excluded)
     print(f"applied {total_applied} ops across {len(results)} session(s); "
           f"{len(acked)} session(s) checkpointed" +
           (f"; {leftover} pending session(s) NOT acknowledged, left for next run" if leftover else "") +
           (f"; {len(excluded)} internal session(s) excluded" if excluded else ""))
-    return 0
+    return 2 if failed else 0
 
 
 def cmd_search(args) -> int:
@@ -409,9 +490,9 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="command", required=True)
 
     p_ingest = sub.add_parser("ingest", help="parse new log bytes and distill them into the wiki")
-    p_ingest.add_argument("--sessions-dir", default=None, help="codex sessions dir (default: ~/.codex/sessions)")
-    p_ingest.add_argument("--storage-dir", default=None, help="opencode legacy JSON storage dir (default: ~/.local/share/opencode/storage)")
-    p_ingest.add_argument("--db-path", default=None, help="opencode sqlite db (default: ~/.local/share/opencode/opencode.db; preferred over storage dir when present)")
+    p_ingest.add_argument("--sessions-dir", default=None, help="Codex sessions directory (default: $CODEX_HOME/sessions or ~/.codex/sessions)")
+    p_ingest.add_argument("--storage-dir", default=None, help="OpenCode legacy JSON storage directory (overrides the default SQLite database)")
+    p_ingest.add_argument("--db-path", default=None, help="OpenCode SQLite database (preferred when both paths are supplied)")
     p_ingest.add_argument("--kimi-home", default=None, help="Kimi Code data dir (default: $KIMI_CODE_HOME or ~/.kimi-code)")
     p_ingest.add_argument("--claude-home", default=None, help="Claude Code data dir (default: $CLAUDE_CONFIG_DIR or ~/.claude)")
     p_ingest.add_argument("--source", choices=["codex", "opencode", "kimi", "claude"], action="append", default=None,
@@ -421,9 +502,9 @@ def main(argv: list[str] | None = None) -> int:
     p_ingest.set_defaults(func=cmd_ingest)
 
     p_pending = sub.add_parser("pending", help="list sessions with unprocessed log bytes (for agent-driven distillation)")
-    p_pending.add_argument("--sessions-dir", default=None, help="codex sessions dir (default: ~/.codex/sessions)")
-    p_pending.add_argument("--storage-dir", default=None, help="opencode legacy JSON storage dir (default: ~/.local/share/opencode/storage)")
-    p_pending.add_argument("--db-path", default=None, help="opencode sqlite db (default: ~/.local/share/opencode/opencode.db; preferred over storage dir when present)")
+    p_pending.add_argument("--sessions-dir", default=None, help="Codex sessions directory (default: $CODEX_HOME/sessions or ~/.codex/sessions)")
+    p_pending.add_argument("--storage-dir", default=None, help="OpenCode legacy JSON storage directory (overrides the default SQLite database)")
+    p_pending.add_argument("--db-path", default=None, help="OpenCode SQLite database (preferred when both paths are supplied)")
     p_pending.add_argument("--kimi-home", default=None, help="Kimi Code data dir (default: $KIMI_CODE_HOME or ~/.kimi-code)")
     p_pending.add_argument("--claude-home", default=None, help="Claude Code data dir (default: $CLAUDE_CONFIG_DIR or ~/.claude)")
     p_pending.add_argument("--source", choices=["codex", "opencode", "kimi", "claude"], action="append", default=None,

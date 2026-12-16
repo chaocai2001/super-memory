@@ -182,6 +182,27 @@ class ParserOpenCodeDBTests(unittest.TestCase):
             ["shared user", "old assistant", "new assistant"],
         )
 
+    def test_migrated_message_recovers_legacy_inline_text_when_current_text_is_missing(self):
+        self.create_legacy_schema()
+        self.create_v2_schema()
+        self.add_v2_session("ses_migration")
+        self.add_legacy_message("ses_migration", "msg_user", "user", 1730000001000, [])
+        self.add_v2_message("ses_migration", "msg_user", "user", 1, 1730000001000, [])
+        with self.connect() as conn:
+            conn.execute("UPDATE message SET data=? WHERE id='msg_user'", (
+                json.dumps({"role": "user", "text": "original question"}),))
+        state = State(Path(self.tempdir.name) / "state.json")
+        pending, _ = _collect_pending(state, sources=["opencode"], db_path=self.db_path)
+        self.assertEqual(len(pending), 1)
+        self.assertIn("USER: original question", pending[0]["transcript"])
+        self.assertEqual(state.files, {})
+
+        with self.connect() as conn:
+            conn.execute("UPDATE session_message SET data=? WHERE id='msg_user'", (
+                json.dumps({"text": "edited question"}),))
+        transcript, _ = parse_db_session(self.db_path, "ses_migration")
+        self.assertEqual([turn.text for turn in transcript.turns], ["edited question"])
+
     def test_inline_current_messages_include_text_and_tool_results(self):
         self.create_v2_schema()
         self.add_v2_session("ses_inline")

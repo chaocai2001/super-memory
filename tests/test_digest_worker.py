@@ -154,9 +154,10 @@ with open(os.environ["SM_TEST_WORKER_CALLS"], "a") as calls:
 
     def test_empty_pending_starts_no_worker(self) -> None:
         self.record_worker(self.bin / "opencode", "opencode")
+        self.record_worker(self.bin / "codex", "codex")
         self.env["SM_DIGEST_WORKER"] = "opencode"
         self.env["SM_TEST_PENDING"] = json.dumps({"sessions": [], "deferred_sessions": 2})
-        for script in ("digest.sh", "digest_opencode.sh"):
+        for script in ("digest.sh", "digest_opencode.sh", "digest_codex.sh"):
             with self.subTest(script=script):
                 result = self.run_script(script)
                 self.assert_success(result)
@@ -229,10 +230,11 @@ with open(os.environ["SM_TEST_WORKER_CALLS"], "a") as calls:
 
     def test_pending_command_failure_is_not_reported_as_empty(self) -> None:
         self.record_worker(self.bin / "opencode", "opencode")
+        self.record_worker(self.bin / "codex", "codex")
         self.env["SM_DIGEST_WORKER"] = "opencode"
         self.env["SM_TEST_PENDING"] = json.dumps({"sessions": []})
         self.env["SM_TEST_PENDING_STATUS"] = "7"
-        for script in ("digest.sh", "digest_opencode.sh"):
+        for script in ("digest.sh", "digest_opencode.sh", "digest_codex.sh"):
             with self.subTest(script=script):
                 result = self.run_script(script)
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -242,13 +244,24 @@ with open(os.environ["SM_TEST_WORKER_CALLS"], "a") as calls:
 
     def test_invalid_pending_json_is_not_reported_as_empty(self) -> None:
         self.record_worker(self.bin / "opencode", "opencode")
+        self.record_worker(self.bin / "codex", "codex")
         self.env["SM_DIGEST_WORKER"] = "opencode"
         self.env["SM_TEST_PENDING"] = "not json"
-        for script in ("digest.sh", "digest_opencode.sh"):
+        for script in ("digest.sh", "digest_opencode.sh", "digest_codex.sh"):
             with self.subTest(script=script):
                 result = self.run_script(script)
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertTrue(result.stderr)
+                self.assertNotIn("skip", result.stdout)
+                self.assertEqual(self.read_calls(self.worker_calls), [])
+
+    def test_invalid_sessions_field_is_not_an_empty_queue(self) -> None:
+        self.record_worker(self.bin / "codex", "codex")
+        self.env["SM_TEST_PENDING"] = json.dumps({"sessions": {}})
+        for script in ("digest.sh", "digest_codex.sh"):
+            with self.subTest(script=script):
+                result = self.run_script(script)
+                self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn("skip", result.stdout)
                 self.assertEqual(self.read_calls(self.worker_calls), [])
 

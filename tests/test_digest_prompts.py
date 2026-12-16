@@ -32,6 +32,15 @@ class DigestPromptTests(unittest.TestCase):
         self.assertIn("usage quota exhausted", process.stderr)
         self.assertNotIn("digest finished", process.stdout)
 
+    def test_codex_prompt_uses_configured_skill_directory(self):
+        custom_home = self.fixture.root / "codex profile"
+        self.fixture.env["CODEX_HOME"] = str(custom_home)
+        self.fixture.record_worker(self.fixture.bin / "codex", "codex")
+        result = self.fixture.run_script("digest_codex.sh")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        prompt = self.fixture.read_calls(self.fixture.worker_calls)[0]["args"][-1]
+        self.assertIn(str(custom_home / "skills/super-memory/SKILL.md"), prompt)
+
     def test_opencode_error_event_propagates_even_when_cli_exits_zero(self):
         event = {"type": "error", "error": {"name": "APIError", "message": "usage quota exhausted"}}
         self.fixture.write_executable(

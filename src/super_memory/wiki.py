@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -146,6 +148,8 @@ class WikiStore:
             if page is None:
                 action = "create"
                 page = Page(slug=slug, title=op.get("title") or slug)
+            elif action == "create":
+                action = "append"
 
             if action == "create":
                 if op.get("title"):
@@ -156,7 +160,7 @@ class WikiStore:
                 page.sections[section] = op["content"].strip()
                 applied.append(f"create {slug}")
             elif action == "append":
-                section = op.get("section") or "Notes"
+                section = op.get("section") or ("Overview" if op["action"] == "create" else "Notes")
                 existing = page.sections.get(section, "")
                 seen = {l.strip() for l in existing.splitlines() if l.strip()}
                 new_lines = []
@@ -200,11 +204,20 @@ class WikiStore:
             f"- {p.slug}: {p.summary}" if p.summary else f"- {p.slug}" for p in pages
         )
 
-    def append_log(self, date: str, cwd: str, entry: str, session_id: str) -> None:
+    def append_log(self, date: str, cwd: str, entry: str, session_id: str,
+                   checkpoint: tuple[str, int, int, str] | None = None) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
         project = Path(cwd).name if cwd else "?"
-        line = f"- {date} · `{project}` · {entry} (session {session_id[:8]})\n"
-        if not self.log_path.is_file():
-            self.log_path.write_text("# Session Log\n\n")
-        with open(self.log_path, "a") as fh:
-            fh.write(line)
+        line = f"- {date} · `{project}` · {entry} (session {session_id[:8]})"
+        with self.log_path.open("a+") as fh:
+            if checkpoint is not None:
+                # A previous attempt can have appended the log before its cursor save failed.
+                identity = json.dumps([session_id, *checkpoint]).encode()
+                marker = f" <!-- checkpoint {hashlib.sha256(identity).hexdigest()} -->"
+                fh.seek(0)
+                if any(row.rstrip("\n").endswith(marker) for row in fh):
+                    return
+                line += marker
+            if fh.tell() == 0:
+                fh.write("# Session Log\n\n")
+            fh.write(line + "\n")

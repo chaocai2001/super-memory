@@ -1,7 +1,7 @@
 <!-- super-memory:start -->
 ## Memory protocol (super-memory)
 
-You have a persistent cross-session memory wiki at `~/.super-memory/wiki/`, maintained via the `super-memory` skill (`~/.codex/skills/super-memory/SKILL.md`).
+You have a persistent cross-session memory wiki at `~/.super-memory/wiki/`, maintained via the `super-memory` skill (`${CODEX_HOME:-$HOME/.codex}/skills/super-memory/SKILL.md`).
 
 At the start of every non-trivial task, before doing the work:
 

@@ -85,9 +85,12 @@ PENDING="$("$SM" pending --json --idle-seconds "$IDLE_SECONDS" --limit 1)"
 PENDING_STATUS=0
 PENDING_SUMMARY="$(python3 -c 'import json,sys
 data = json.load(sys.stdin)
+sessions = data["sessions"]
+if not isinstance(sessions, list):
+    raise ValueError("expected a sessions list")
 deferred = data.get("deferred_sessions", 0)
 print(f"{deferred} active session(s) deferred" if deferred else "")
-sys.exit(0 if data["sessions"] else 2)' <<<"$PENDING")" || PENDING_STATUS=$?
+sys.exit(0 if sessions else 2)' <<<"$PENDING")" || PENDING_STATUS=$?
 if [[ $PENDING_STATUS -eq 2 ]]; then
     echo "$(date '+%F %T') no ready pending sessions${PENDING_SUMMARY:+, $PENDING_SUMMARY}, skip"
     exit 0

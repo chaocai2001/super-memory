@@ -2,12 +2,14 @@ import argparse
 import contextlib
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from super_memory.cli import _collect_pending, cmd_apply
-from super_memory.parser_codex import find_log_files, parse_file
+from super_memory.parser_codex import default_sessions_dir, find_log_files, parse_file
 from super_memory.state import State
 
 
@@ -186,6 +188,7 @@ class ParserCodexTests(unittest.TestCase):
 
         state = State(self.state_path)
         state.mark_distilled(str(self.path), old_cursor, self.session_id)
+        state.save()
         pending = self.pending(state)
         self.assertEqual(len(pending), 1)
         self.assertIn("replacement question", pending[0]["transcript"])
@@ -295,6 +298,22 @@ class ParserCodexTests(unittest.TestCase):
                 self.path.write_bytes(self.metadata() + wrappers + self.message("  " + prompt))
                 self.assertEqual(find_log_files(self.sessions_dir), [])
                 self.assertEqual(self.pending(State(self.state_path)), [])
+
+    def test_wrapped_user_task_is_kept_and_wrapped_digest_is_excluded(self):
+        context = ("# AGENTS.md instructions\n<INSTRUCTIONS>automatic rules</INSTRUCTIONS>\n"
+                   "<environment_context>cwd=/tmp</environment_context>\n")
+        self.path.write_bytes(self.metadata() + self.message(context + "Keep data for 40 days."))
+        pending = self.pending(State(self.state_path))
+        self.assertEqual(len(pending), 1)
+        self.assertIn("USER: Keep data for 40 days.", pending[0]["transcript"])
+        self.assertNotIn("automatic rules", pending[0]["transcript"])
+
+        self.path.write_bytes(self.metadata() + self.message(context + "super-memory digest batch"))
+        self.assertEqual(self.pending(State(self.state_path)), [])
+
+    def test_custom_codex_home_is_used_for_session_discovery(self):
+        with patch.dict(os.environ, {"CODEX_HOME": str(self.root)}):
+            self.assertEqual(default_sessions_dir(), self.sessions_dir)
 
     def test_digest_descendants_are_excluded_but_ordinary_children_are_kept(self):
         self.path.write_bytes(self.metadata() + self.message("super-memory digest root"))

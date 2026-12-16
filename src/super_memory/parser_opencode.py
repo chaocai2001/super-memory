@@ -400,13 +400,22 @@ def _db_messages(conn: sqlite3.Connection, session_id: str) -> dict[str, tuple]:
         for message_id, created, data in conn.execute(
             "SELECT id, time_created, data FROM message WHERE session_id = ?", (session_id,),
         ):
-            messages[message_id] = (created, 0, "", data)
+            messages[message_id] = (created, 0, "", data, None)
     if _table_exists(conn, "session_message"):
         for message_id, created, seq, role, data in conn.execute(
             "SELECT id, time_created, seq, type, data FROM session_message WHERE session_id = ?", (session_id,),
         ):
-            messages[message_id] = (created, seq, role, data)
+            legacy = messages.get(message_id)
+            messages[message_id] = (created, seq, role, data, legacy[3] if legacy else None)
     return messages
+
+
+def _message_data(raw) -> dict:
+    try:
+        msg = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return {}
+    return msg if isinstance(msg, dict) else {}
 
 
 def _db_parts(conn: sqlite3.Connection, message_id: str, include_legacy: bool = False) -> list[dict]:
@@ -549,19 +558,21 @@ def parse_db_session(db_path: Path, session_id: str, cursor_ms: int = 0) -> tupl
 
         messages = _db_messages(conn, session_id)
         turns: list[Turn] = []
-        for message_id, (m_created, _, message_type, data) in sorted(
+        for message_id, (m_created, _, message_type, data, legacy_data) in sorted(
             messages.items(), key=lambda item: (item[1][0], item[1][1], item[0])
         ):
-            try:
-                msg = json.loads(data)
-            except json.JSONDecodeError:
-                continue
-            role = message_type or msg.get("role", "")
+            msg = _message_data(data)
+            legacy = _message_data(legacy_data) if legacy_data else {}
+            role = message_type or msg.get("role") or legacy.get("role")
             if role not in ("user", "assistant"):
                 continue
             ts = _iso(msg.get("time", {}).get("created") or m_created)
             external = _db_parts(conn, message_id)
-            for part in _merge_parts(_inline_parts(msg), external):
+            parts = _merge_parts(_inline_parts(msg), external)
+            if legacy and not any(p.get("type") == "text" and (p.get("text") or "").strip() for p in parts):
+                # A migrated message can retain its only text in the legacy inline copy.
+                parts = _merge_parts(_inline_parts(legacy), parts)
+            for part in parts:
                 _append_part_turns(turns, role, ts, part)
     except sqlite3.Error:
         return None, cursor_ms

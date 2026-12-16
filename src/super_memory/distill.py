@@ -10,6 +10,7 @@ import urllib.request
 import urllib.error
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .prompts import DISTILL_SYSTEM, build_distill_user_prompt
 
@@ -134,59 +135,62 @@ def _kimi_llm_defaults() -> dict:
     }
 
 
+def _codex_llm_defaults() -> dict:
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    try:
+        cfg = tomllib.loads((home / "config.toml").read_text())
+    except (tomllib.TOMLDecodeError, OSError):
+        return {}
+    provider = (cfg.get("model_providers") or {}).get(cfg.get("model_provider", ""), {})
+    env_key = provider.get("env_key")
+    return {
+        "base_url": provider.get("base_url", ""),
+        "api_key": os.environ.get(env_key, "") if env_key else "",
+        "model": cfg.get("model", ""),
+    }
+
+
+def _http_origin(url: str) -> tuple[str, str, int] | None:
+    try:
+        parsed = urlsplit(url)
+        port = parsed.port
+    except ValueError:
+        return None
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return None
+    if port is None:
+        port = 443 if parsed.scheme == "https" else 80
+    return parsed.scheme, parsed.hostname, port
+
+
 def load_config() -> LLMConfig:
-    """Resolve API settings: env > ~/.codex/config.toml > opencode > Kimi Code config."""
-    base_url = os.environ.get("SUPER_MEMORY_BASE_URL", "")
+    """Apply explicit overrides to the first usable provider configuration."""
+    base_url = os.environ.get("SUPER_MEMORY_BASE_URL", "").rstrip("/")
     api_key = os.environ.get("SUPER_MEMORY_API_KEY", "")
     model = os.environ.get("SUPER_MEMORY_MODEL", "")
+    if base_url and api_key and model:
+        return LLMConfig(base_url, api_key, model)
 
-    if not (base_url and api_key and model):
-        codex_cfg = Path.home() / ".codex" / "config.toml"
-        if codex_cfg.is_file():
-            try:
-                cfg = tomllib.loads(codex_cfg.read_text())
-            except (tomllib.TOMLDecodeError, OSError):
-                cfg = {}
-            provider_name = cfg.get("model_provider", "")
-            provider = (cfg.get("model_providers") or {}).get(provider_name, {})
-            if not base_url:
-                base_url = provider.get("base_url", "")
-            if not api_key:
-                env_key = provider.get("env_key", "")
-                api_key = os.environ.get(env_key, "") if env_key else ""
-            if not model:
-                model = cfg.get("model", "")
-
-    if not (base_url and api_key and model):
-        defaults = _opencode_llm_defaults()
-        if not base_url:
-            base_url = defaults.get("base_url", "")
-        if not api_key:
-            api_key = defaults.get("api_key", "")
-        if not model:
-            model = defaults.get("model", "")
-
-    if not (base_url and api_key and model):
-        defaults = _kimi_llm_defaults()
-        if not base_url:
-            base_url = defaults.get("base_url", "")
-        if not api_key:
-            api_key = defaults.get("api_key", "")
-        if not model:
-            model = defaults.get("model", "")
-
-    missing = [
-        name
-        for name, val in (("SUPER_MEMORY_BASE_URL", base_url), ("SUPER_MEMORY_API_KEY", api_key), ("SUPER_MEMORY_MODEL", model))
-        if not val
-    ]
-    if missing:
-        raise DistillError(
-            "Missing LLM settings: " + ", ".join(missing) +
-            ". Set them as environment variables or configure ~/.codex/config.toml,"
-            " ~/.config/opencode/opencode.json, or Kimi Code config.toml with an API key."
+    for load_defaults in (_codex_llm_defaults, _opencode_llm_defaults, _kimi_llm_defaults):
+        provider = load_defaults()
+        provider_url = provider.get("base_url", "")
+        if base_url and not api_key:
+            # A stored credential is only valid for its configured origin.
+            origin = _http_origin(base_url)
+            if origin is None or origin != _http_origin(provider_url):
+                continue
+        candidate = LLMConfig(
+            (base_url or provider_url).rstrip("/"),
+            api_key or provider.get("api_key", ""),
+            model or provider.get("model", ""),
         )
-    return LLMConfig(base_url=base_url.rstrip("/"), api_key=api_key, model=model)
+        if candidate.base_url and candidate.api_key and candidate.model:
+            return candidate
+
+    raise DistillError(
+        "Missing LLM settings for a single provider. Set SUPER_MEMORY_BASE_URL, "
+        "SUPER_MEMORY_API_KEY and SUPER_MEMORY_MODEL, or configure a provider with an API key."
+    )
 
 
 def _chat_completion(cfg: LLMConfig, messages: list[dict], use_json_mode: bool) -> str:
@@ -238,19 +242,29 @@ def _extract_json(text: str) -> dict:
 
 
 def validate_ops(data: dict) -> dict:
-    ops = data.get("ops")
-    if not isinstance(ops, list):
+    if not isinstance(data, dict) or not isinstance(data.get("ops"), list):
         raise DistillError("LLM output missing 'ops' list")
-    clean = []
-    for op in ops:
+    ops = data["ops"]
+    for index, op in enumerate(ops):
+        label = f"ops[{index}]"
         if not isinstance(op, dict):
-            continue
+            raise DistillError(f"{label} must be an object")
         if op.get("action") not in ("create", "append", "revise"):
-            continue
-        if not op.get("page") or not op.get("content"):
-            continue
-        clean.append(op)
-    return {"ops": clean, "log_entry": str(data.get("log_entry", "")).strip()}
+            raise DistillError(f"{label}.action must be create, append or revise")
+        required = ("page", "content", "summary") if op["action"] == "create" else ("page", "content")
+        for field in required:
+            if not isinstance(op.get(field), str) or not op[field].strip():
+                raise DistillError(f"{label}.{field} must be a nonempty string")
+        for field in ("title", "section", "summary"):
+            if field in op and not isinstance(op[field], str):
+                raise DistillError(f"{label}.{field} must be a string")
+        links = op.get("links", [])
+        if not isinstance(links, list) or any(not isinstance(link, str) or not link.strip() for link in links):
+            raise DistillError(f"{label}.links must be a list of nonempty strings")
+    log_entry = data.get("log_entry", "")
+    if not isinstance(log_entry, str):
+        raise DistillError("log_entry must be a string")
+    return {"ops": ops, "log_entry": log_entry.strip()}
 
 
 def distill(transcript_text: str, index_summary: str, session_id: str, date: str,

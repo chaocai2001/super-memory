@@ -11,13 +11,23 @@ KIMI_CODE_HOME="${KIMI_CODE_HOME:-$HOME/.kimi-code}"
 CLAUDE_CONFIG_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 HARNESSES=()
 
-for arg in "$@"; do
+while [[ $# -gt 0 ]]; do
+    arg="$1"
+    shift
     case "$arg" in
         --no-launchd) WITH_LAUNCHD=0 ;;
-        --harness=*) HARNESSES+=("${arg#--harness=}") ;;
-        --harness)
-            echo "用法: ./install.sh [--no-launchd] [--harness codex|opencode|kimi|claude|all]（--harness 需要 =值 形式）" >&2
-            exit 2 ;;
+        --harness|--harness=*)
+            if [[ "$arg" == --harness ]]; then
+                if [[ $# -eq 0 ]]; then echo "--harness requires a value" >&2; exit 2; fi
+                harness="$1"
+                shift
+            else
+                harness="${arg#--harness=}"
+            fi
+            case "$harness" in
+                codex|opencode|kimi|claude|all) HARNESSES+=("$harness") ;;
+                *) echo "unknown harness: $harness（可选 codex|opencode|kimi|claude|all）" >&2; exit 2 ;;
+            esac ;;
         -h|--help)
             echo "usage: ./install.sh [--no-launchd] [--harness codex|opencode|kimi|claude|all]"
             echo "  --no-launchd    只安装 CLI 与 harness 集成，不注册定时消化任务"
@@ -49,7 +59,6 @@ else
             opencode) want_opencode=1 ;;
             kimi) want_kimi=1 ;;
             claude) want_claude=1 ;;
-            *) echo "unknown harness: $h（可选 codex|opencode|kimi|claude|all）" >&2; exit 2 ;;
         esac
     done
 fi
@@ -157,16 +166,17 @@ if [[ "$WITH_LAUNCHD" -eq 1 ]]; then
             -e "s|@KIMI_CODE_HOME@|$KIMI_CODE_HOME|g" \
             -e "s|@CLAUDE_CONFIG_DIR@|$CLAUDE_CONFIG_DIR|g" \
             "$REPO_DIR/scripts/com.supermemory.digest.plist" > "$NEW_PLIST"
-        python3 - "$PLIST" "$NEW_PLIST" <<'PY'
+        python3 - "$PLIST" "$NEW_PLIST" "$CODEX_HOME" <<'PY'
 import plistlib
 import sys
 from pathlib import Path
 
-previous, current = map(Path, sys.argv[1:])
+previous, current = map(Path, sys.argv[1:3])
 data = plistlib.loads(current.read_bytes())
+env = data["EnvironmentVariables"]
+env["CODEX_HOME"] = sys.argv[3]
 if previous.is_file():
     old_env = plistlib.loads(previous.read_bytes()).get("EnvironmentVariables", {})
-    env = data.setdefault("EnvironmentVariables", {})
     for key in ("SM_DIGEST_WORKER", "OPENCODE_BIN", "OPENCODE_MODEL"):
         if key in old_env:
             env[key] = old_env[key]

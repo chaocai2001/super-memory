@@ -11,10 +11,23 @@ CLAUDE_CONFIG_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 PURGE=0
 HARNESSES=()
 
-for arg in "$@"; do
+while [[ $# -gt 0 ]]; do
+    arg="$1"
+    shift
     case "$arg" in
         --purge) PURGE=1 ;;
-        --harness=*) HARNESSES+=("${arg#--harness=}") ;;
+        --harness|--harness=*)
+            if [[ "$arg" == --harness ]]; then
+                if [[ $# -eq 0 ]]; then echo "--harness requires a value" >&2; exit 2; fi
+                harness="$1"
+                shift
+            else
+                harness="${arg#--harness=}"
+            fi
+            case "$harness" in
+                codex|opencode|kimi|claude|all) HARNESSES+=("$harness") ;;
+                *) echo "unknown harness: $harness（可选 codex|opencode|kimi|claude|all）" >&2; exit 2 ;;
+            esac ;;
         -h|--help)
             echo "usage: ./uninstall.sh [--purge] [--harness codex|opencode|kimi|claude|all]"
             exit 0 ;;
@@ -38,7 +51,6 @@ else
             opencode) want_opencode=1 ;;
             kimi) want_kimi=1 ;;
             claude) want_claude=1 ;;
-            *) echo "unknown harness: $h（可选 codex|opencode|kimi|claude|all）" >&2; exit 2 ;;
         esac
     done
 fi

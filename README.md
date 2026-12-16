@@ -2,7 +2,7 @@
 
 # Super Memory -- AI agent 的跨 harness 长期记忆
 
-当前版本：**v0.2.5** · [变更记录](CHANGELOG.md)。本版本统一后台消化重试：每个 harness 失败后按 5/15 分钟递增退避，连续三次失败后切换其他本地可用 harness。
+**v0.2.6** 修复了增量处理时漏记或覆盖已有事实的问题，并确保 `ingest` 使用与服务地址匹配的凭据。[变更记录](CHANGELOG.md)
 
 <p align="center">
   <a href="promo/super-memory-30s.mp4">
@@ -176,8 +176,8 @@ supermemory [--wiki-dir DIR] [--state-dir DIR] <command>
 
 | 命令 | 说明 |
 |---|---|
-| `pending [--json] [--limit N] [--idle-seconds N] [--source S]...` | 列出有待消化的会话；`--json` 输出 checkpoint 供 `apply` 使用，`deferred_sessions` 表示因仍在活跃而推迟的数量。`--idle-seconds N` 只返回至少 N 秒未更新的会话，默认 0 不过滤；被推迟的会话不会推进游标。`--source codex\|opencode\|kimi\|claude` 可重复，缺省自动探测本机已有的 harness；`--sessions-dir` / `--storage-dir` / `--db-path` / `--kimi-home` / `--claude-home` 可覆盖默认数据位置（opencode 优先读 sqlite db，无 db 时回落旧版 JSON 目录；Kimi Code 默认读 `${KIMI_CODE_HOME:-~/.kimi-code}`；Claude Code 默认读 `${CLAUDE_CONFIG_DIR:-~/.claude}`） |
-| `apply --ops FILE --checkpoint FILE` | 校验并落盘 ops JSON，按确认契约推进游标 |
+| `pending [--json] [--limit N] [--idle-seconds N] [--source S]...` | 列出有待消化的会话；`--json` 输出 checkpoint 供 `apply` 使用，`deferred_sessions` 表示因仍在活跃而推迟的数量。`--idle-seconds N` 只返回至少 N 秒未更新的会话，默认 0 不过滤；被推迟的会话不会推进游标。`--source codex\|opencode\|kimi\|claude` 可重复，缺省自动探测本机已有的 harness；`--sessions-dir` / `--storage-dir` / `--db-path` / `--kimi-home` / `--claude-home` 可覆盖默认数据位置（Codex 默认读 `${CODEX_HOME:-~/.codex}/sessions`。OpenCode 默认优先读 SQLite，单独指定 `--storage-dir` 时读取该 JSON 目录。Kimi Code 默认读 `${KIMI_CODE_HOME:-~/.kimi-code}`；Claude Code 默认读 `${CLAUDE_CONFIG_DIR:-~/.claude}`） |
+| `apply --ops FILE --checkpoint FILE` | 逐会话校验和写入。无效操作、未知会话 ID 和过期检查点会返回非零状态，已成功确认的会话可以安全重试 |
 | `inject <query>... [--max-chars N]` | 输出可注入会话的相关记忆块（默认 4000 字符）；query 可传多个改写（中英/同义词）提高召回 |
 | `search <query>... [-n N]` | 关键词检索（英文分词+词干、中文 bigram+unigram）；query 可传多个 |
 | `status` | wiki 规模与消化进度 |

@@ -2,7 +2,7 @@
 
 # Super Memory -- Cross-harness long-term memory for AI agents
 
-Current version: **v0.2.5** · [Changelog](CHANGELOG.md). This release unifies digest retries with 5/15-minute backoff and switches to another local harness after three consecutive failures.
+**v0.2.6** fixes missed or overwritten facts during incremental processing and keeps stored API credentials tied to their provider in `ingest`. [Changelog](CHANGELOG.md)
 
 <p align="center">
   <a href="promo/super-memory-30s-en.mp4">
@@ -177,8 +177,8 @@ supermemory [--wiki-dir DIR] [--state-dir DIR] <command>
 
 | Command | Description |
 |---|---|
-| `pending [--json] [--limit N] [--idle-seconds N] [--source S]...` | List sessions pending digestion; `--json` emits a checkpoint for `apply`, and `deferred_sessions` counts sessions postponed because they are still active. `--idle-seconds N` includes only sessions unchanged for at least N seconds (default 0 = no filter); deferred sessions do not advance cursors. `--source codex\|opencode\|kimi\|claude` is repeatable, defaults to auto-detecting installed harnesses; `--sessions-dir` / `--storage-dir` / `--db-path` / `--kimi-home` / `--claude-home` override default data locations (opencode prefers the sqlite db, falls back to the legacy JSON directory; Kimi Code defaults to `${KIMI_CODE_HOME:-~/.kimi-code}`; Claude Code defaults to `${CLAUDE_CONFIG_DIR:-~/.claude}`) |
-| `apply --ops FILE --checkpoint FILE` | Validate and persist ops JSON, advance cursors per the acknowledgment contract |
+| `pending [--json] [--limit N] [--idle-seconds N] [--source S]...` | List sessions pending digestion; `--json` emits a checkpoint for `apply`, and `deferred_sessions` counts sessions postponed because they are still active. `--idle-seconds N` includes only sessions unchanged for at least N seconds (default 0 = no filter); deferred sessions do not advance cursors. `--source codex\|opencode\|kimi\|claude` is repeatable, defaults to auto-detecting installed harnesses; `--sessions-dir` / `--storage-dir` / `--db-path` / `--kimi-home` / `--claude-home` override default data locations (Codex defaults to `${CODEX_HOME:-~/.codex}/sessions`. OpenCode prefers SQLite by default. Supplying only `--storage-dir` selects that JSON directory. Kimi Code defaults to `${KIMI_CODE_HOME:-~/.kimi-code}`; Claude Code defaults to `${CLAUDE_CONFIG_DIR:-~/.claude}`) |
+| `apply --ops FILE --checkpoint FILE` | Validate and commit each session. Invalid operations, unknown session IDs and stale checkpoints return a nonzero status. Retrying a committed session skips its writes |
 | `inject <query>... [--max-chars N]` | Render the relevant-memory block for injection into a session (default 4000 chars); multiple query rephrasings (Chinese/English/synonyms) improve recall |
 | `search <query>... [-n N]` | Keyword search (English tokenize+stem, Chinese bigram+unigram); multiple queries supported |
 | `status` | Wiki size and digestion progress |
