@@ -1,4 +1,4 @@
-"""Run installed digest workers once each, switching only after quota exhaustion."""
+"""Run installed digest workers with bounded retries and fallback."""
 
 from __future__ import annotations
 
@@ -6,48 +6,12 @@ import json
 import math
 import os
 from pathlib import Path
-import re
-import selectors
 import shutil
 import subprocess
 import sys
 import time
 
 WORKERS = ("codex", "opencode", "kimi", "claude")
-ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
-EXHAUSTED = re.compile(
-    r"insufficient_quota|quota_exhausted|quota.{0,60}(?:exhausted|exceeded|depleted)"
-    r"|(?:exhausted|exceeded|depleted).{0,60}quota"
-    r"|(?:usage|weekly|monthly|daily|7[- ]day).{0,30}(?:quota|limit).{0,60}(?:exhausted|exceeded|reached)"
-    r"|(?:reached|hit).{0,60}(?:usage|weekly|monthly|daily).{0,30}limit"
-    r"|you(?:'ve| have) (?:hit|reached) your (?:usage )?limit"
-    r"|(?:额度|配额|用量).{0,60}(?:耗尽|用尽|超限)", re.IGNORECASE,
-)
-ERROR_PREFIX = re.compile(
-    r"^(?:error\b|\w*error\s*:|\[error\]|429\b|quota\b|usage (?:quota|limit)\b"
-    r"|you(?:'ve| have) (?:hit|reached) your\b)",
-    re.IGNORECASE,
-)
-
-
-def quota_error(line: bytes, stderr: bool) -> bool:
-    text = ANSI.sub("", line.decode("utf-8", errors="replace")).strip()
-    try:
-        event = json.loads(text)
-    except json.JSONDecodeError:
-        # Model text and quoted transcripts on stdout are not error reports.
-        return stderr and bool(ERROR_PREFIX.match(text) and EXHAUSTED.search(text))
-    if not isinstance(event, dict):
-        return False
-    if event.get("type") == "error":
-        error = event.get("error") or event.get("message") or event
-    elif event.get("is_error") is True:
-        error = event.get("result") or event.get("error") or event.get("message")
-    elif isinstance(event.get("error"), (dict, str)) and set(event) <= {"error", "status", "code"}:
-        error = event["error"]
-    else:
-        return False
-    return bool(EXHAUSTED.search(json.dumps(error, ensure_ascii=False)))
 
 
 def available(worker: str) -> bool:
@@ -83,52 +47,28 @@ def offsets(path: Path) -> dict:
     return files
 
 
-def run_worker(script: Path, env: dict[str, str]) -> tuple[int, bool]:
-    exhausted = False
-    with subprocess.Popen([str(script)], env=env,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
-        with selectors.DefaultSelector() as selector:
-            for stream, target, is_stderr in (
-                (process.stdout, sys.stdout.buffer, False),
-                (process.stderr, sys.stderr.buffer, True),
-            ):
-                selector.register(stream, selectors.EVENT_READ, [target, is_stderr, b"", False])
-            while selector.get_map():
-                for key, _ in selector.select():
-                    target, is_stderr, pending, oversized = key.data
-                    chunk = os.read(key.fd, 8192)
-                    if not chunk:
-                        if pending and not oversized:
-                            exhausted |= quota_error(pending, is_stderr)
-                        selector.unregister(key.fileobj)
-                        continue
-                    target.write(chunk)
-                    target.flush()
-                    pieces = (pending + chunk).split(b"\n")
-                    for line in pieces[:-1]:
-                        if not oversized and len(line) <= 65536:
-                            exhausted |= quota_error(line, is_stderr)
-                        oversized = False
-                    tail = pieces[-1]
-                    oversized |= len(tail) > 65536
-                    key.data[2:] = [b"" if oversized else tail, oversized]
-        status = process.wait()
-    # A successful model discussion containing an error example is not a failure.
-    return status, status != 0 and exhausted
+def run_worker(script: Path, env: dict[str, str]) -> int:
+    return subprocess.run([str(script)], env=env, check=False).returncode
+
+
+def retry_delays() -> tuple[float, float]:
+    value = os.environ.get("SM_DIGEST_RETRY_BACKOFF_SECONDS", "300,900")
+    try:
+        delays = tuple(float(item) for item in value.split(","))
+    except ValueError as error:
+        raise ValueError("SM_DIGEST_RETRY_BACKOFF_SECONDS must contain two non-negative numbers") from error
+    if len(delays) != 2 or any(not math.isfinite(delay) or delay < 0 for delay in delays):
+        raise ValueError("SM_DIGEST_RETRY_BACKOFF_SECONDS must contain two non-negative numbers")
+    return delays
 
 
 def main(worker: str, repo: Path) -> int:
     home = Path.home() / ".super-memory"
-    quota_path = home / "digest-quota.json"
-    cooldown = int(os.environ.get("SM_DIGEST_QUOTA_COOLDOWN_SECONDS", "86400"))
+    delays = retry_delays()
     maximum_value = os.environ.get("SM_DIGEST_MAX_SESSIONS")
     maximum = int(maximum_value) if maximum_value is not None else int(os.environ.get("SM_DIGEST_BATCHES", "10")) * 5
-    if cooldown <= 0 or maximum <= 0:
-        raise ValueError("digest quota cooldown and max sessions must be positive integers")
-    quotas = read_json(quota_path)
-    if any(name not in WORKERS or not isinstance(until, (int, float))
-           or not math.isfinite(until) for name, until in quotas.items()):
-        raise ValueError(f"invalid quota cooldown state: {quota_path}")
+    if maximum <= 0:
+        raise ValueError("digest max sessions must be a positive integer")
     candidates = ([worker] if worker != "auto" else []) + [
         name for name in WORKERS if name != worker and available(name)
     ]
@@ -137,28 +77,27 @@ def main(worker: str, repo: Path) -> int:
         return 1
     remaining = maximum
     last_status = 0
-    for name in candidates:
-        if quotas.get(name, 0) > time.time():
-            print(f"{name} quota cooldown active, skip", flush=True)
-            continue
-        before = offsets(home / "state.json")
-        env = dict(os.environ, SM_DIGEST_MAX_SESSIONS=str(remaining))
-        status, exhausted = run_worker(repo / f"scripts/digest_{name}.sh", env)
-        if not exhausted:
-            return status
-        quotas[name] = time.time() + cooldown
-        home.mkdir(parents=True, exist_ok=True)
-        temporary = quota_path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(quotas))
-        temporary.replace(quota_path)
-        print(f"{name} quota exhausted; paused for {cooldown} seconds, trying another installed worker", flush=True)
-        after = offsets(home / "state.json")
-        # Cursor advances include empty records; counting them is conservative.
-        remaining -= sum(value != before.get(key) for key, value in after.items())
-        last_status = status
-        if remaining <= 0:
-            return 0
-    print("no eligible digest worker remains; waiting for quota cooldown", flush=True)
+    for candidate_index, name in enumerate(candidates):
+        for attempt in range(3):
+            before = offsets(home / "state.json")
+            env = dict(os.environ, SM_DIGEST_MAX_SESSIONS=str(remaining))
+            status = run_worker(repo / f"scripts/digest_{name}.sh", env)
+            last_status = status
+            after = offsets(home / "state.json")
+            # Cursor advances include empty records; counting them is conservative.
+            remaining -= sum(value != before.get(key) for key, value in after.items())
+            if status == 0:
+                return 0
+            if remaining <= 0:
+                return 0
+            if attempt < 2:
+                delay = delays[attempt]
+                print(f"{name} attempt {attempt + 1} failed; retrying in {delay:g} seconds", flush=True)
+                time.sleep(delay)
+        if candidate_index + 1 < len(candidates):
+            following = candidates[candidate_index + 1]
+            print(f"{name} failed 3 times; switching to {following}", flush=True)
+    print("no eligible digest worker remains after three attempts each", flush=True)
     return last_status
 
 

@@ -95,5 +95,5 @@ elif [[ $PENDING_STATUS -ne 0 ]]; then
     exit "$PENDING_STATUS"
 fi
 
-# The supervisor retains fd 9 while workers run, including quota fallbacks.
+# The supervisor retains fd 9 while workers run, including retries and fallback.
 exec python3 "$REPO_DIR/scripts/digest_worker.py" "$WORKER" "$REPO_DIR"

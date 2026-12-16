@@ -2,7 +2,7 @@
 
 # Super Memory -- AI agent 的跨 harness 长期记忆
 
-当前版本：**v0.2.4** · [变更记录](CHANGELOG.md)。本版本排除 [Super-RSI](https://github.com/chaocai2001/super-rsi) 内部学习会话，并保护旧检查点，避免内部会话写入长期记忆。
+当前版本：**v0.2.5** · [变更记录](CHANGELOG.md)。本版本统一后台消化重试：每个 harness 失败后按 5/15 分钟递增退避，连续三次失败后切换其他本地可用 harness。
 
 <p align="center">
   <a href="promo/super-memory-30s.mp4">
@@ -198,8 +198,8 @@ launchctl print gui/$(id -u)/com.supermemory.digest      # 查看状态
 - `digest.sh` 是调度器：无 ready backlog 直接退出（零 token 消耗）；有积压时按 codex → opencode → Kimi Code → Claude Code 的顺序选择 worker。Codex 使用 `--ephemeral`，Claude 使用 `--no-session-persistence`；所有 worker 的首条提示统一以 `super-memory digest` 开头。解析器同时识别历史 worker 提示，OpenCode 还保留标题识别；Codex 和 OpenCode 连同 worker 的派生会话一起排除。过滤在日志发现阶段执行，对 `pending` 和 `ingest` 以及已有游标都生效。
 - [Super-RSI](https://github.com/chaocai2001/super-rsi) 的内部评审、修订与专用学习会话也会排除：首条真实任务以 `super-rsi review` / `super-rsi learning` 开头，或终端工具调用 `super-rsi auto`，整条会话都会跳过。独立和合并的上下文消息会先被剥离，再查找真实任务；OpenCode 还兼容 JSON 引号包装。已有增量游标不会绕过过滤。普通讨论、打印示例、工具输出和普通会话中后续出现的前缀不触发排除。
 - 命令检测读取原始工具参数，长参数不会因转录截断而漏过；OpenCode 同时检查内联、外部 part 与新旧 SQLite 记录。Codex 和 OpenCode 连同多级派生会话一起排除。`apply` 复查旧检查点的原始日志及发现结果，阻止被排除会话写入 wiki 或推进其游标。检测使用本项目内的纯解析器，不依赖 [Super-RSI](https://github.com/chaocai2001/super-rsi) 安装或调用其 CLI；无法静态识别的动态调用应在专用学习会话的首条真实任务中使用 `super-rsi learning` 前缀。历史已写入的记忆不会自动删除。
-- `SM_DIGEST_WORKER=opencode` 可指定首选消化 worker；支持 `auto`（默认）、`codex`、`opencode`、`kimi`、`claude`。首选 worker 不可用或发生普通错误时会报错；确认额度耗尽后才尝试其他已安装的 harness，每个 harness 每轮最多尝试一次，并沿用各自的 CLI 和模型配置。日志来源仍自动覆盖所有 harness。可用 `OPENCODE_MODEL=provider/model` 固定 OpenCode 后台模型；worker 选择、`OPENCODE_BIN` 和 `OPENCODE_MODEL` 在重新安装 launchd 配置时保留。
-- 额度耗尽的 harness 默认冷却 24 小时，后续触发跳过它；可用 `SM_DIGEST_QUOTA_COOLDOWN_SECONDS` 调整秒数。冷却记录保存在 `~/.super-memory/digest-quota.json`，这段等待不代表服务商额度的实际重置时间。单独运行 `digest_<harness>.sh` 不经过调度器，也不执行跨 harness 切换。
+- `SM_DIGEST_WORKER=opencode` 可指定首选消化 worker；支持 `auto`（默认）、`codex`、`opencode`、`kimi`、`claude`。每个 harness 每轮最多尝试三次，任一尝试成功即停止；第三次失败后切换其他已安装的 harness，并沿用各自的 CLI 和模型配置。所有错误使用同一重试规则，不再单独识别配额耗尽。日志来源仍自动覆盖所有 harness。可用 `OPENCODE_MODEL=provider/model` 固定 OpenCode 后台模型；worker 选择、`OPENCODE_BIN` 和 `OPENCODE_MODEL` 在重新安装 launchd 配置时保留。
+- 同一 worker 第一次、第二次失败后分别等待 5 分钟、15 分钟再重试，第三次失败后立即切换；可用 `SM_DIGEST_RETRY_BACKOFF_SECONDS=300,900` 调整。重试期间保留单实例锁，会话处理上限在重试和切换之间共享。失败次数不跨轮次保存，下一轮重新从首选 worker 开始；历史 `digest-quota.json` 不再使用。单独运行 `digest_<harness>.sh` 不经过调度器，也不执行重试或跨 harness 切换。
 - macOS：`StartCalendarInterval` 每 5 分钟触发，睡眠唤醒后合并补跑；`RunAtLoad=true` 在登录/加载后补跑。默认 `SM_DIGEST_IDLE_SECONDS=600`，活跃会话只推迟、不推进游标
 - Linux：经用户确认后配置以下 cron（把 `REPO_DIR` 替换为安装目录）；`@reboot` 负责关机后的补跑，单实例锁避免与周期任务重叠：
 

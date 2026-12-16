@@ -1,0 +1,40 @@
+name: Publish super-memory v0.2.5
+
+on:
+  push:
+    tags:
+      - v0.2.5
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cat > release-notes.md <<'EOF'
+          统一后台消化失败处理，不再依赖各 Harness 和 Provider 的配额错误文本，也不再持久化 24 小时冷却。
+
+          ### 主要变更
+
+          - 每个 Harness 每轮最多尝试三次，任一尝试成功即停止。
+          - 第一次、第二次失败后分别等待 5 分钟、15 分钟；第三次失败后立即切换其他本地可用 Harness。
+          - 重试与切换共享会话处理预算，并继续持有单实例锁；下一轮重新从首选 Harness 开始。
+          - 可通过 `SM_DIGEST_RETRY_BACKOFF_SECONDS=300,900` 调整退避；历史 `digest-quota.json` 保留但不再使用。
+          - 更新中英文 README、CHANGELOG 和版本号。
+
+          ### 验证
+
+          - 134 项测试通过，隔离 wheel 构建及包版本检查通过。
+          - 本地重新安装后，四套 Harness Skill 与 launchd 配置核验通过。
+          - 隔离实证确认 OpenCode 三次失败后立即切换 Kimi，最终退出码为 0。
+          - 生产环境真实 OpenCode 403 故障依次进入 300 秒、900 秒退避，第三次尝试恢复并完成消化；最终 ready 积压为 0。
+          EOF
+          gh release create v0.2.5 \
+            --verify-tag \
+            --title "super-memory v0.2.5" \
+            --notes-file release-notes.md

@@ -69,8 +69,9 @@ class DigestPromptTests(unittest.TestCase):
         self.fixture.worker_calls.unlink(missing_ok=True)
         process = self.fixture.run_script()
         self.assertEqual(process.returncode, 0, process.stderr)
-        self.assertEqual(self.fixture.read_calls(self.fixture.worker_calls)[0]["name"], "fallback")
-        self.assertIn("claude", json.loads((self.fixture.home / ".super-memory/digest-quota.json").read_text()))
+        calls = self.fixture.read_calls(self.fixture.worker_calls)
+        self.assertEqual([call["name"] for call in calls], ["fallback"])
+        self.assertFalse((self.fixture.home / ".super-memory/digest-quota.json").exists())
 
 
 if __name__ == "__main__":
