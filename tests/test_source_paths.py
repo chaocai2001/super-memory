@@ -12,6 +12,24 @@ from super_memory.cli import main
 
 
 class SourcePathTests(unittest.TestCase):
+    def test_status_uses_log_mtime_for_latest_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            older = root / "z-older.jsonl"
+            newer = root / "a-newer.jsonl"
+            older.write_text("")
+            newer.write_text("")
+            os.utime(older, (1000, 1000))
+            os.utime(newer, (2000, 2000))
+            (root / "state.json").write_text(json.dumps({"files": {
+                str(older): {"offset": 0, "session_id": "older"},
+                str(newer): {"offset": 0, "session_id": "newer"},
+            }}))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(main(["--wiki-dir", str(root / "wiki"), "--state-dir", str(root), "status"]), 0)
+            self.assertIn(f"latest log:    {newer.name}", out.getvalue())
+
     def test_pending_and_ingest_discover_overridden_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

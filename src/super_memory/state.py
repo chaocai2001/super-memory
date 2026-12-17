@@ -10,6 +10,10 @@ from pathlib import Path
 DEFAULT_STATE_DIR = Path.home() / ".super-memory"
 
 
+class StateError(Exception):
+    """An existing cursor file cannot be safely read or updated."""
+
+
 class State:
     def __init__(self, path: Path):
         self.path = path
@@ -18,12 +22,19 @@ class State:
         self._original = self.files.copy()
 
     def _load(self) -> None:
-        if self.path.is_file():
-            try:
-                data = json.loads(self.path.read_text())
-                self.files = data.get("files", {})
-            except (json.JSONDecodeError, OSError):
-                self.files = {}
+        try:
+            data = json.loads(self.path.read_text())
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError) as e:
+            raise StateError(f"cannot read {self.path}: {e}") from e
+        if not isinstance(data, dict) or not isinstance(data.get("files"), dict):
+            raise StateError(f"invalid state in {self.path}: expected a files object")
+        for key, entry in data["files"].items():
+            if (not isinstance(entry, dict) or type(entry.get("offset")) is not int
+                    or entry["offset"] < 0 or not isinstance(entry.get("session_id", ""), str)):
+                raise StateError(f"invalid cursor in {self.path} for {key}")
+        self.files = data["files"]
 
     @classmethod
     @contextmanager

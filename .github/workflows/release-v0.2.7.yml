@@ -1,0 +1,40 @@
+name: Publish super-memory v0.2.7
+
+on:
+  push:
+    tags:
+      - v0.2.7
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cat > release-notes.md <<'EOF'
+          ### 修复内容
+
+          - OpenCode 新旧 SQLite 表并存时，如果新表只有附件或工具记录，解析器会找回旧表中的正文，优先保留新表已有的正文。
+          - Wiki 写入时会去掉章节名首尾空白，读取同名章节时会合并正文，避免追加内容时丢失旧记录。
+          - `ingest` 在写入前复核已读取的 JSONL 字节或 OpenCode 会话快照。原文被改写时拒绝过期结果，正常追加的 JSONL 记录留到下次处理。
+          - 模型返回损坏的 JSON、空值或其他非文本内容时，`ingest` 会报告对应会话失败并继续处理其余会话。
+          - `session_` 前缀会话的短 ID 统一取自前缀之后，覆盖 Wiki 来源、时间线、命令行输出、蒸馏提示词和四套集成模板。
+          - 进度文件损坏或不可读时，命令会报错并保留原文件，避免覆盖历史进度。
+          - `inject` 将标题、分隔符和换行计入字符上限，截取长页面时优先保留命中片段。
+          - `status` 按文件修改时间和 OpenCode 各会话的实际活动时间判断最新日志，跳过已不存在的文件。
+
+          ### 验证与升级
+
+          本地 172 项自动化测试全部通过。使用安装后的 CLI、本地模拟模型服务、临时 Wiki 和 SQLite 数据库验证了上述 8 项修复。
+
+          更新仓库后运行 `./install.sh`，刷新 CLI 和已安装的集成模板。若要保留现有 macOS 定时任务配置，可使用 `./install.sh --no-launchd`。
+
+          [完整变更](https://github.com/chaocai2001/super-memory/compare/v0.2.6...v0.2.7)
+          EOF
+          gh release create v0.2.7 --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "super-memory v0.2.7" --notes-file release-notes.md

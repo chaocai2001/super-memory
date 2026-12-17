@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import sqlite3
 import sys
 import time
 from datetime import date as date_type
@@ -13,9 +14,9 @@ from pathlib import Path
 from . import parser_claude, parser_codex, parser_kimi, parser_opencode
 from .distill import DistillError, distill, load_config, validate_ops
 from .search import build_injection, search
-from .state import DEFAULT_STATE_DIR, State
+from .state import DEFAULT_STATE_DIR, State, StateError
 from .session_filter import is_rsi_checkpoint
-from .wiki import DEFAULT_WIKI_DIR, WikiStore
+from .wiki import DEFAULT_WIKI_DIR, WikiStore, short_session_id
 
 
 def _date_of(ts: str) -> str:
@@ -89,6 +90,28 @@ def _display_name(key: str) -> str:
     return Path(key).name
 
 
+def _latest_log(state: State) -> str | None:
+    databases = {}
+    latest = None
+    for key in state.files:
+        if key.startswith(parser_opencode.DB_KEY_PREFIX):
+            db, sid = parser_opencode.split_db_key(key)
+            if db not in databases:
+                databases[db] = parser_opencode.db_activity_times(db)
+            if sid not in databases[db]:
+                continue
+            time_ns = databases[db][sid] * 1_000_000
+        else:
+            try:
+                time_ns = Path(key).stat().st_mtime_ns
+            except OSError:
+                continue
+        candidate = (time_ns, Path(key).name)
+        if latest is None or candidate > latest:
+            latest = candidate
+    return latest[1] if latest else None
+
+
 def _render_unit(transcript, source: str) -> str:
     if source == "codex":
         return parser_codex.render_transcript(transcript)
@@ -153,6 +176,19 @@ def _collect_pending(state: State, limit: int = 0, sources: list[str] | None = N
     return pending, deferred
 
 
+def _verify_ingest_source(key: str, source: str, transcript, end: int) -> None:
+    if source == "opencode":
+        # OpenCode renders a full snapshot. An edit may not change its timestamp.
+        fresh, _ = _parse_unit(key, source, 0)
+        if fresh != transcript:
+            raise ValueError("source contents changed; rescan the session")
+        return
+    _verify_checkpoint_source({
+        "source_file": key, "read_offset": transcript.read_offset,
+        "end_offset": end, "source_sha256": transcript.source_sha256,
+    }, allow_archived=False)
+
+
 def cmd_ingest(args) -> int:
     wiki = WikiStore(Path(args.wiki_dir))
     state = State(Path(args.state_dir) / "state.json")
@@ -200,7 +236,7 @@ def cmd_ingest(args) -> int:
         sess_date = _date_of(transcript.started_at)
 
         if args.dry_run:
-            print(f"===== {_display_name(key)} (session {transcript.session_id[:8]}, {len(transcript.turns)} turns) =====")
+            print(f"===== {_display_name(key)} (session {short_session_id(transcript.session_id)}, {len(transcript.turns)} turns) =====")
             print(text[:2000])
             if len(text) > 2000:
                 print(f"…[{len(text) - 2000} more chars]")
@@ -215,11 +251,17 @@ def cmd_ingest(args) -> int:
             failed += 1
             continue
 
-        source_tag = f"session {transcript.session_id[:8]}, {sess_date}"
+        source_tag = f"session {short_session_id(transcript.session_id)}, {sess_date}"
         with State.locked(state.path) as current:
             if current.offset_for(key) != start:
                 print(f"skip {_display_name(key)}: cursor changed during ingest", file=sys.stderr)
                 skipped += 1
+                continue
+            try:
+                _verify_ingest_source(key, source, transcript, end_cursor)
+            except (ValueError, OSError, sqlite3.Error) as e:
+                print(f"cannot ingest {_display_name(key)}: {e}", file=sys.stderr)
+                failed += 1
                 continue
             applied = wiki.apply_ops(result["ops"], source_tag, today=sess_date)
             if result.get("log_entry"):
@@ -264,7 +306,7 @@ def cmd_pending(args) -> int:
             return 0
         print(f"index:\n{wiki.index_summary() or '(empty)'}\n")
         for s in pending:
-            print(f"===== session {s['session_id'][:8]} ({s['date']}, {s['cwd']}, {s['turns']} turns) =====")
+            print(f"===== session {short_session_id(s['session_id'])} ({s['date']}, {s['cwd']}, {s['turns']} turns) =====")
             print(s["transcript"])
             print()
     return 0
@@ -332,7 +374,7 @@ def _checkpoint_sessions(checkpoint: dict) -> dict[str, dict]:
     return sessions
 
 
-def _verify_checkpoint_source(meta: dict) -> None:
+def _verify_checkpoint_source(meta: dict, *, allow_archived: bool = True) -> None:
     if "source_sha256" not in meta and "read_offset" not in meta:
         return  # Older checkpoints and OpenCode snapshots.
     start, end = meta.get("read_offset"), meta["end_offset"]
@@ -349,13 +391,13 @@ def _verify_checkpoint_source(meta: dict) -> None:
                     break
                 digest.update(chunk)
                 remaining -= len(chunk)
-    except FileNotFoundError:
-        # Archived logs can still be acknowledged from their saved transcript.
-        return
     except (OSError, OverflowError) as e:
+        if allow_archived and isinstance(e, FileNotFoundError):
+            # Archived logs can still be acknowledged from their saved transcript.
+            return
         raise ValueError(f"cannot verify checkpoint source: {e}") from e
     if remaining or digest.hexdigest() != meta["source_sha256"]:
-        raise ValueError("stale checkpoint: source contents changed; run pending again")
+        raise ValueError("stale checkpoint: source contents changed; rescan the log")
 
 
 def _apply_session(wiki: WikiStore, state_path: Path, meta: dict, result: dict) -> list[str]:
@@ -370,7 +412,7 @@ def _apply_session(wiki: WikiStore, state_path: Path, meta: dict, result: dict) 
             raise ValueError("stale checkpoint: cursor changed; run pending again")
         _verify_checkpoint_source(meta)
         date = meta.get("date") or date_type.today().isoformat()
-        applied = wiki.apply_ops(clean["ops"], f"session {sid[:8]}, {date}", today=date)
+        applied = wiki.apply_ops(clean["ops"], f"session {short_session_id(sid)}, {date}", today=date)
         if clean["log_entry"]:
             wiki.append_log(date, meta.get("cwd", ""), clean["log_entry"], sid,
                             (key, meta.get("read_offset", start or 0), end, meta.get("source_sha256", "")))
@@ -417,18 +459,18 @@ def cmd_apply(args) -> int:
             continue
         if _is_excluded_checkpoint(meta, discoveries):
             excluded.add(session_id)
-            print(f"excluded internal learning session {session_id[:8]}")
+            print(f"excluded internal learning session {short_session_id(session_id)}")
             continue
         try:
             applied = _apply_session(wiki, state_path, meta, result)
         except (DistillError, ValueError, OSError) as e:
-            print(f"cannot apply session {session_id[:8]}: {e}", file=sys.stderr)
+            print(f"cannot apply session {short_session_id(session_id)}: {e}", file=sys.stderr)
             failed = True
             continue
         acked.add(session_id)
         total_applied += len(applied)
         if applied:
-            print(f"session {session_id[:8]}: {', '.join(applied)}")
+            print(f"session {short_session_id(session_id)}: {', '.join(applied)}")
 
     leftover = len(sessions_meta) - len(acked) - len(excluded)
     print(f"applied {total_applied} ops across {len(results)} session(s); "
@@ -456,7 +498,7 @@ def cmd_inject(args) -> int:
     if not block:
         print("no relevant memory found", file=sys.stderr)
         return 1
-    print(block)
+    print(block, end="\n" if len(block) < args.max_chars and not block.endswith("\n") else "")
     return 0
 
 
@@ -467,13 +509,9 @@ def cmd_status(args) -> int:
     print(f"wiki dir:      {wiki.root.resolve()}")
     print(f"pages:         {len(pages)}")
     print(f"tracked files: {len(state.files)}")
-    if state.files:
-        recent = max(
-            ((Path(f).name, v.get("session_id", "")) for f, v in state.files.items()),
-            default=None,
-        )
-        if recent:
-            print(f"latest log:    {recent[0]}")
+    recent = _latest_log(state)
+    if recent:
+        print(f"latest log:    {recent}")
     if pages:
         newest = max(pages, key=lambda p: p.updated)
         print(f"latest page:   {newest.slug} (updated {newest.updated})")
@@ -534,7 +572,11 @@ def main(argv: list[str] | None = None) -> int:
     p_status.set_defaults(func=cmd_status)
 
     args = ap.parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except StateError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

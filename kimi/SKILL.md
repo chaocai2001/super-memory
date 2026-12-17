@@ -49,7 +49,7 @@ $SM pending --json --limit 5 > /tmp/sm-pending.json
           "title": "页面标题",
           "summary": "一句话索引摘要（create 必填）",
           "section": "页内小节标题",
-          "content": "markdown 内容，bullet 优先，每条事实结尾带来源标签 (session <id前8位>, <日期>)",
+          "content": "markdown 内容，bullet 优先，每条事实结尾带来源标签 (session <短ID>, <日期>)",
           "links": ["其它页面slug"]
         }
       ]
@@ -65,6 +65,8 @@ $SM apply --ops /tmp/sm-ops.json --checkpoint /tmp/sm-pending.json
 ```
 
 **确认契约**：只有出现在 ops 文件 `sessions` 列表里的 session 才会被标记为已消化。某条会话没有值得记的内容时，也要列进去（`ops: []` + `log_entry`），否则它会一直留在积压里。没处理完的留到下一批，不要硬塞进一个批次。
+
+来源标签的短 ID 取会话 ID 的前 8 个字符。若以 `session_` 开头，先去掉该前缀再取前 8 个字符，例如 `session_12345678-abcd` 对应 `12345678`。提交时 `session_id` 仍使用完整 ID。
 
 ## Wiki 原则（蒸馏时严格遵守）
 

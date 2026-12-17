@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -378,20 +379,36 @@ def _table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
     return {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
 
 
-def _db_activity(conn: sqlite3.Connection, session_id: str) -> int:
-    updated = 0
+def _activity_times(conn: sqlite3.Connection, session_id: str | None = None) -> dict[str, int]:
+    """Latest activity in milliseconds, optionally restricted to a single session."""
+    updated = {}
     for table in ("session", "session_v2", "message", "session_message", "part", "session_part"):
         columns = _table_columns(conn, table)
-        if not columns:
+        fields = [f"MAX({col})" for col in ("time_created", "time_updated") if col in columns]
+        if not fields:
             continue
         key = "id" if table in ("session", "session_v2") else "session_id"
-        for timestamp in ("time_created", "time_updated"):
-            if timestamp in columns:
-                row = conn.execute(
-                    f"SELECT MAX({timestamp}) FROM {table} WHERE {key} = ?", (session_id,)
-                ).fetchone()
-                updated = max(updated, int(row[0] or 0))
+        query = f"SELECT {key}, {', '.join(fields)} FROM {table}"
+        params = ()
+        if session_id is not None:
+            query += f" WHERE {key} = ?"
+            params = (session_id,)
+        for sid, *times in conn.execute(query + f" GROUP BY {key}", params):
+            updated[sid] = max(updated.get(sid, 0), *(int(t or 0) for t in times))
     return updated
+
+
+def _db_activity(conn: sqlite3.Connection, session_id: str) -> int:
+    return _activity_times(conn, session_id).get(session_id, 0)
+
+
+def db_activity_times(db_path: Path) -> dict[str, int]:
+    """Read all session times from one SQLite snapshot for status."""
+    try:
+        with closing(_connect(db_path)) as conn:
+            return _activity_times(conn)
+    except (sqlite3.Error, ValueError, OSError):
+        return {}
 
 
 def _db_messages(conn: sqlite3.Connection, session_id: str) -> dict[str, tuple]:
@@ -418,24 +435,29 @@ def _message_data(raw) -> dict:
     return msg if isinstance(msg, dict) else {}
 
 
-def _db_parts(conn: sqlite3.Connection, message_id: str, include_legacy: bool = False) -> list[dict]:
-    rows = []
+def _has_text(parts: list[dict]) -> bool:
+    return any(p.get("type") == "text" and (p.get("text") or "").strip() for p in parts)
+
+
+def _db_parts(conn: sqlite3.Connection, message_id: str, *, include_legacy: bool = False,
+              inline_text: bool = False) -> list[dict]:
+    parts = []
     if _table_exists(conn, "session_part"):
         rows = conn.execute(
             "SELECT data FROM session_part WHERE message_id = ? ORDER BY ordinal", (message_id,),
-        ).fetchall()
-    if (include_legacy or not rows) and _table_exists(conn, "part"):
-        rows.extend(conn.execute(
+        )
+        parts = [part for (raw,) in rows if (part := _message_data(raw))]
+    if not include_legacy and parts and (inline_text or _has_text(parts)):
+        return parts
+    if _table_exists(conn, "part"):
+        rows = conn.execute(
             "SELECT data FROM part WHERE message_id = ? ORDER BY time_created", (message_id,),
-        ).fetchall())
-    parts = []
-    for (data,) in rows:
-        try:
-            part = json.loads(data)
-        except (json.JSONDecodeError, TypeError):
-            continue
-        if isinstance(part, dict):
-            parts.append(part)
+        )
+        legacy = [part for (raw,) in rows if (part := _message_data(raw))]
+        if not parts or include_legacy:
+            return parts + legacy
+        # Partial migrations can leave the only text next to newer files or tools.
+        parts.extend(p for p in legacy if p.get("type") == "text")
     return parts
 
 
@@ -484,7 +506,7 @@ def _first_db_user_prompt(conn: sqlite3.Connection, session_id: str) -> str:
             continue
         if not isinstance(msg, dict) or (role or msg.get("role")) != "user":
             continue
-        parts = _db_parts(conn, message_id)
+        parts = _db_parts(conn, message_id, inline_text=_has_text(_inline_parts(msg)))
         text = _prompt_text(msg, parts)
         if not text and has_legacy and has_current:
             row = conn.execute("SELECT data FROM message WHERE id = ? AND session_id = ?",
@@ -567,9 +589,10 @@ def parse_db_session(db_path: Path, session_id: str, cursor_ms: int = 0) -> tupl
             if role not in ("user", "assistant"):
                 continue
             ts = _iso(msg.get("time", {}).get("created") or m_created)
-            external = _db_parts(conn, message_id)
-            parts = _merge_parts(_inline_parts(msg), external)
-            if legacy and not any(p.get("type") == "text" and (p.get("text") or "").strip() for p in parts):
+            inline = _inline_parts(msg)
+            external = _db_parts(conn, message_id, inline_text=_has_text(inline))
+            parts = _merge_parts(inline, external)
+            if legacy and not _has_text(parts):
                 # A migrated message can retain its only text in the legacy inline copy.
                 parts = _merge_parts(_inline_parts(legacy), parts)
             for part in parts:

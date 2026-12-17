@@ -223,6 +223,22 @@ class OpenCodeSessionFilterTests(unittest.TestCase):
                 for sid in excluded:
                     self.assertEqual(state.offset_for(self.keys[sid]), 1)
 
+    def test_ingest_rejects_edits_even_when_activity_time_is_unchanged(self):
+        self.make_store("current")
+        self.add_session("normal", ["original"])
+        args = self.ingest_args()
+
+        def edit(*unused, **kwargs):
+            with self.fixture.connect() as conn:
+                conn.execute("UPDATE session_part SET data=?", (json.dumps({"type": "text", "text": "edited"}),))
+            return {"ops": [], "log_entry": "stale"}
+
+        with mock.patch("super_memory.cli.load_config"), mock.patch("super_memory.cli.distill", side_effect=edit), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(cmd_ingest(args), 3)
+        self.assertFalse((Path(args.wiki_dir) / "log.md").exists())
+        self.assertFalse((Path(args.state_dir) / "state.json").exists())
+
     def test_ingest_sends_only_normal_sessions_to_distiller(self):
         for source in ("json", "legacy", "current"):
             with self.subTest(source=source):

@@ -182,6 +182,45 @@ class ParserOpenCodeDBTests(unittest.TestCase):
             ["shared user", "old assistant", "new assistant"],
         )
 
+    def test_partial_migration_restores_only_missing_external_text(self):
+        self.create_legacy_schema()
+        self.create_v2_schema()
+        for sid, text in (("ordinary", "original"), ("worker", "super-memory digest job"),
+                          ("edited", "obsolete")):
+            self.add_v2_session(sid)
+            self.add_legacy_message(sid, sid, "user", 1000, [{"type": "text", "text": text}])
+            self.add_v2_message(sid, sid, "user", 1, 1000, [{"type": "file", "url": "note.txt"}])
+        with self.connect() as conn:
+            conn.execute("UPDATE session_message SET data=? WHERE id='edited'", (json.dumps({"text": "new"}),))
+        state = State(self.db_path.parent / "state.json")
+        pending, _ = _collect_pending(state, sources=["opencode"], db_path=self.db_path)
+        texts = {item["session_id"]: item["transcript"] for item in pending}
+        self.assertEqual(set(texts), {"ordinary", "edited"})
+        self.assertIn("USER: original", texts["ordinary"])
+        self.assertIn("USER: new", texts["edited"])
+        self.assertNotIn("obsolete", texts["edited"])
+        self.assertEqual(state.files, {})
+
+    def test_status_uses_live_session_activity_in_shared_database(self):
+        import contextlib
+        import io
+        from super_memory.cli import main
+
+        self.create_legacy_schema()
+        self.create_v2_schema()
+        self.add_legacy_session("ses_zzz")
+        self.add_v2_session("ses_aaa")
+        root = self.db_path.parent
+        state = State(root / "state.json")
+        for sid in ("ses_zzz", "ses_aaa"):
+            state.mark_distilled(db_key(self.db_path, sid), 1730000004000, sid)
+        state.save()
+        self.add_v2_message("ses_aaa", "latest", "user", 1, 1730000050000, [{"type": "text", "text": "hi"}])
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(main(["--wiki-dir", str(root / "wiki"), "--state-dir", str(root), "status"]), 0)
+        self.assertIn("latest log:    opencode.db#ses_aaa", output.getvalue())
+
     def test_migrated_message_recovers_legacy_inline_text_when_current_text_is_missing(self):
         self.create_legacy_schema()
         self.create_v2_schema()

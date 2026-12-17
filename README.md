@@ -2,7 +2,7 @@
 
 # Super Memory -- AI agent 的跨 harness 长期记忆
 
-**v0.2.6** 修复了增量处理时漏记或覆盖已有事实的问题，并确保 `ingest` 使用与服务地址匹配的凭据。[变更记录](CHANGELOG.md)
+**v0.2.7** 修复了 OpenCode 迁移时漏记正文、Wiki 同名章节覆盖和过期结果写入等问题，改进了召回截断和最新日志显示。[变更记录](CHANGELOG.md)
 
 <p align="center">
   <a href="promo/super-memory-30s.mp4">

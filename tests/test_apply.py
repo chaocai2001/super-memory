@@ -65,6 +65,15 @@ class CheckpointTests(unittest.TestCase):
         self.assertEqual(self.wiki.list_pages(), [])
         self.assertFalse(self.wiki.log_path.exists())
 
+    def test_prefixed_session_id_preserves_distinct_source_suffix(self):
+        session_id = "session_8a799298-9091-41f2-82b6-8924a6581f9c"
+        self.add_turn(session_id, "project facts")
+        checkpoint = self.pending()
+        self.run_cli(*self.apply_args(checkpoint, [self.result(session_id, "decision")]))
+        date = checkpoint["sessions"][0]["date"]
+        self.assertEqual(self.wiki.load_page("decisions").sources, [f"session 8a799298, {date}"])
+        self.assertIn("(session 8a799298)", self.wiki.log_path.read_text())
+
     def test_stale_checkpoint_cannot_rewind_cursor_or_replace_revision(self):
         path = self.add_turn("one", "first decision")
         old = self.pending()
@@ -188,3 +197,48 @@ class CheckpointTests(unittest.TestCase):
             self.run_cli("ingest", "--source", "codex", "--sessions-dir", str(self.logs))
         self.assertEqual(self.wiki.load_page("decisions").sections, {"Facts": "accepted"})
         self.assertEqual(self.wiki.log_path.read_text().count("(session one)"), 1)
+
+    def test_ingest_rechecks_bytes_and_keeps_processing_after_rewrite(self):
+        path = self.add_turn("first", "old decision")
+        other = self.add_turn("second", "another decision")
+
+        def respond(text, index, sid, date, cfg):
+            if sid == "first":
+                path.write_text(path.read_text().replace("old decision", "new decision"))
+                return self.result(sid, "outdated")
+            self.add_turn("second", "safe append")
+            return {"ops": [], "log_entry": "accepted"}
+
+        with mock.patch.object(cli, "load_config"), mock.patch.object(cli, "distill", side_effect=respond):
+            self.run_cli("ingest", "--source", "codex", "--sessions-dir", str(self.logs), expected=3)
+        self.assertFalse(self.wiki.list_pages())
+        self.assertNotIn("outdated", self.wiki.log_path.read_text())
+        self.assertNotIn(str(path), State(self.state_path).files)
+        self.assertGreater(State(self.state_path).offset_for(str(other)), 0)
+        remaining = self.pending()["sessions"]
+        self.assertIn("new decision", remaining[0]["transcript"])
+        self.assertIn("safe append", remaining[1]["transcript"])
+        self.assertNotIn("another decision", remaining[1]["transcript"])
+
+    def test_ingest_handles_non_string_content_per_session(self):
+        for sid in ("a", "b", "c", "d"):
+            self.add_turn(sid, "project facts")
+        replies = [None, [], {}, '{"ops": [], "log_entry":"accepted"}']
+        with mock.patch.object(cli, "load_config"), mock.patch(
+            "super_memory.distill._chat_completion", side_effect=replies
+        ):
+            output = self.run_cli("ingest", "--source", "codex", "--sessions-dir", str(self.logs), expected=3)
+        self.assertIn("1 ingested, 0 unchanged, 3 failed", output)
+        self.assertEqual([item["session_id"] for item in self.pending()["sessions"]], ["a", "b", "c"])
+
+    def test_invalid_state_is_never_replaced_or_treated_as_empty(self):
+        self.add_turn("one", "hello")
+        args = self.apply_args(self.pending(), [self.result("one", "fact")])
+        for broken in (b'{"files":', b'\xff', b'[]', b'{}', b'{"files":[]}',
+                       b'{"files":{"one":{"offset":-1}}}', b'{"files":{"one":null}}'):
+            with self.subTest(broken=broken):
+                self.state_path.write_bytes(broken)
+                self.run_cli("status", expected=2)
+                self.run_cli(*args, expected=2)
+                self.assertEqual(self.state_path.read_bytes(), broken)
+                self.assertFalse(self.wiki.list_pages())

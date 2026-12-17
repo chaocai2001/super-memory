@@ -22,6 +22,12 @@ def slugify(text: str) -> str:
     return text.strip("-") or "untitled"
 
 
+def short_session_id(session_id: str) -> str:
+    if session_id.startswith("session_") and len(session_id) > 8:
+        return session_id[8:16]
+    return session_id[:8]
+
+
 @dataclass
 class Page:
     slug: str
@@ -76,7 +82,9 @@ def parse_page(slug: str, text: str) -> Page:
     buf: list[str] = []
     def flush():
         if current_heading is not None:
-            page.sections[current_heading] = "\n".join(buf).strip()
+            existing = page.sections.get(current_heading, "")
+            body_text = "\n".join(buf).strip()
+            page.sections[current_heading] = "\n".join(filter(None, (existing, body_text)))
 
     for line in body.splitlines():
         m = re.match(r"^## (.+)$", line)
@@ -151,16 +159,17 @@ class WikiStore:
             elif action == "create":
                 action = "append"
 
+            section = (op.get("section") or "").strip()
+            if not section:
+                section = "Notes" if action == op["action"] == "append" else "Overview"
             if action == "create":
                 if op.get("title"):
                     page.title = op["title"]
                 if op.get("summary"):
                     page.summary = op["summary"]
-                section = op.get("section") or "Overview"
                 page.sections[section] = op["content"].strip()
                 applied.append(f"create {slug}")
             elif action == "append":
-                section = op.get("section") or ("Overview" if op["action"] == "create" else "Notes")
                 existing = page.sections.get(section, "")
                 seen = {l.strip() for l in existing.splitlines() if l.strip()}
                 new_lines = []
@@ -173,7 +182,6 @@ class WikiStore:
                     page.sections[section] = (body + "\n" if body else "") + "\n".join(new_lines)
                 applied.append(f"append {slug}#{section} (+{len(new_lines)} lines)")
             elif action == "revise":
-                section = op.get("section") or "Overview"
                 page.sections[section] = op["content"].strip()
                 applied.append(f"revise {slug}#{section}")
 
@@ -208,7 +216,7 @@ class WikiStore:
                    checkpoint: tuple[str, int, int, str] | None = None) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
         project = Path(cwd).name if cwd else "?"
-        line = f"- {date} · `{project}` · {entry} (session {session_id[:8]})"
+        line = f"- {date} · `{project}` · {entry} (session {short_session_id(session_id)})"
         with self.log_path.open("a+") as fh:
             if checkpoint is not None:
                 # A previous attempt can have appended the log before its cursor save failed.

@@ -227,17 +227,22 @@ def _chat_completion(cfg: LLMConfig, messages: list[dict], use_json_mode: bool) 
 
 
 def _extract_json(text: str) -> dict:
+    if not isinstance(text, str):
+        raise DistillError(f"Expected text in LLM response, got {type(text).__name__}")
     text = text.strip()
     try:
         return json.loads(text)
     except json.JSONDecodeError:
         pass
-    m = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.DOTALL)
-    if m:
-        return json.loads(m.group(1))
-    m = re.search(r"\{.*\}", text, re.DOTALL)
-    if m:
-        return json.loads(m.group(0))
+    try:
+        m = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.DOTALL)
+        if m:
+            return json.loads(m.group(1))
+        m = re.search(r"\{.*\}", text, re.DOTALL)
+        if m:
+            return json.loads(m.group(0))
+    except json.JSONDecodeError as e:
+        raise DistillError(f"Could not parse JSON from LLM output: {text[:300]}") from e
     raise DistillError(f"Could not parse JSON from LLM output: {text[:300]}")
 
 

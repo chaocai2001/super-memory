@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from super_memory.distill import DistillError, LLMConfig, load_config, validate_ops
+from super_memory.distill import DistillError, LLMConfig, distill, load_config, validate_ops
 from super_memory.wiki import WikiStore
 
 
@@ -49,6 +49,15 @@ class ProviderConfigTests(unittest.TestCase):
             self.assertEqual(load_config(), LLMConfig("https://alpha.invalid/v1", "explicit-key", "explicit-model"))
 
 
+class DistillOutputTests(unittest.TestCase):
+    def test_malformed_model_json_raises_distill_error(self):
+        for raw in ('{"ops": [}', '```json\n{"ops": [}\n```'):
+            with self.subTest(raw=raw), mock.patch("super_memory.distill._chat_completion", return_value=raw):
+                with self.assertRaises(DistillError):
+                    distill("transcript", "index", "one", "2026-12-16",
+                            cfg=LLMConfig("https://example.invalid", "key", "model"))
+
+
 class WikiOperationsTests(unittest.TestCase):
     def test_invalid_operation_rejects_the_whole_list(self):
         valid = {"action": "append", "page": "test", "content": "fact"}
@@ -78,3 +87,29 @@ class WikiOperationsTests(unittest.TestCase):
                 self.assertEqual((page.title, page.summary), ("Title", "Summary"))
                 self.assertEqual(page.sections, {section.get("section", "Overview"): "old fact\nnew fact"})
                 self.assertEqual(page.sources, ["source-a", "source-b"])
+
+    def test_section_spacing_and_duplicate_headings_preserve_facts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            wiki = WikiStore(Path(tmp))
+            op = dict(action="create", page="notes", summary="notes", section="Facts", content="original")
+            wiki.apply_ops([op], "a")
+            wiki.apply_ops([dict(op, action="append", section=" Facts  ", content="added")], "b")
+            self.assertEqual(wiki.load_page("notes").sections, {"Facts": "original\nadded"})
+            with (wiki.pages_dir / "notes.md").open("a") as out:
+                out.write("\n## Facts \n\nlegacy\n")
+            wiki.apply_ops([dict(op, action="append", content="last")], "c")
+            self.assertEqual(wiki.load_page("notes").sections["Facts"].splitlines(),
+                             ["original", "added", "legacy", "last"])
+            wiki.apply_ops([dict(op, action="revise", section=" Facts ", content="updated")], "d")
+            self.assertEqual(wiki.load_page("notes").sections, {"Facts": "updated"})
+
+    def test_prompt_and_templates_use_distinct_source_labels(self):
+        from super_memory.prompts import build_distill_user_prompt
+        for sid, short in (("session_12345678-rest", "12345678"), ("session_87654321", "87654321"),
+                           ("ses_abcdef", "ses_abcd"), ("abcdefgh-rest", "abcdefgh")):
+            prompt = build_distill_user_prompt("", "", sid, "2026-12-16")
+            self.assertIn(f"(session {short}, 2026-12-16)", prompt)
+        for harness in ("codex", "kimi", "claude", "opencode"):
+            template = (Path(__file__).resolve().parents[1] / harness / "SKILL.md").read_text()
+            self.assertIn("session_12345678", template)
+            self.assertNotIn("<id前8位>", template)

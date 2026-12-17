@@ -1,5 +1,7 @@
 """Prompt templates for distilling session transcripts into wiki operations."""
 
+from .wiki import short_session_id
+
 DISTILL_SYSTEM = """You are the curator of a personal long-term memory wiki. You read transcripts of AI agent sessions and update the wiki with whatever is worth remembering long-term.
 
 Wiki principles (follow strictly):
@@ -41,7 +43,7 @@ def build_distill_user_prompt(transcript: str, index_summary: str, session_id: s
 
 {existing}
 
-Session reference for source tags: (session {session_id[:8]}, {date})
+Session reference for source tags: (session {short_session_id(session_id)}, {date})
 
 Transcript to distill:
 

@@ -2,7 +2,7 @@
 
 # Super Memory -- Cross-harness long-term memory for AI agents
 
-**v0.2.6** fixes missed or overwritten facts during incremental processing and keeps stored API credentials tied to their provider in `ingest`. [Changelog](CHANGELOG.md)
+**v0.2.7** recovers missing text from migrated OpenCode sessions, preserves duplicate wiki sections, rejects stale ingestion results, and improves recall excerpts and latest-log reporting. [Changelog](CHANGELOG.md)
 
 <p align="center">
   <a href="promo/super-memory-30s-en.mp4">
