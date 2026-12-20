@@ -2,7 +2,7 @@
 
 # Super Memory -- Cross-harness long-term memory for AI agents
 
-**v0.2.7** recovers missing text from migrated OpenCode sessions, preserves duplicate wiki sections, rejects stale ingestion results, and improves recall excerpts and latest-log reporting. [Changelog](CHANGELOG.md)
+**v0.2.8** digests only changed OpenCode content and skips internal workers and inherited Codex history. [Changelog](CHANGELOG.md)
 
 <p align="center">
   <a href="promo/super-memory-30s-en.mp4">
@@ -37,7 +37,7 @@ Wed:  open any harness              ─┘    ↑
 
 - Sessions from different harnesses are distilled into **the same wiki**: what you work out in codex is directly usable in a new opencode session, and vice versa. Switching or mixing harnesses no longer means memory loss
 - Memory is local plain markdown (`~/.super-memory/wiki/`), not locked into any harness's private format — when a new harness is supported (or you switch to a new agent), installing its skill instantly inherits your entire history
-- Each harness digests independently yet converges into one: separate parsers and incremental cursors (codex by byte offset, opencode by the latest session/message/part activity timestamp, Kimi Code by wire.jsonl byte offset, Claude Code by project JSONL byte offset), but the output follows one set of wiki principles (one fact one page, cross-linked pages, traceable sources), so knowledge never fragments by origin
+- Each harness digests independently yet converges into one: separate parsers and incremental cursors (codex by byte offset, OpenCode by message ID, content fingerprints and activity time, Kimi Code by wire.jsonl byte offset, Claude Code by project JSONL byte offset), but the output follows one set of wiki principles (one fact one page, cross-linked pages, traceable sources), so knowledge never fragments by origin
 
 **Not just cross-harness, but cross-machine — your memory is a portable, versionable personal asset.**
 
@@ -97,7 +97,7 @@ Explicit remember/correction: the main agent writes immediately without waiting 
 - **Distillation is done by a background agent**: the LLM only "judges", never "stores"; `apply` writes to disk after validating the ops schema. Normal task startup recalls without digesting; explicit remember/correction requests still write immediately
 - **Eventual consistency**: automatic memories are usually searchable 10–15 minutes after a session becomes idle. Missed sleep/shutdown schedules are caught up after wake or login without losing source logs or cursors
 - **Acknowledgment contract**: the cursor advances only for sessions the agent explicitly lists in its results — batched digestion loses nothing, interruption is resumable
-- **Incremental and idempotent**: codex is read incrementally by byte offset, opencode by the latest session/message/part activity timestamp, Kimi Code by wire.jsonl byte offset, Claude Code by project JSONL byte offset; reruns do zero duplicate work, appends auto-dedupe
+- **Incremental and idempotent**: codex is read incrementally by byte offset, OpenCode by message ID, content fingerprints and activity time, Kimi Code by wire.jsonl byte offset, Claude Code by project JSONL byte offset; reruns do zero duplicate work, appends auto-dedupe
 - **Zero dependencies**: Python ≥ 3.11 standard library only, no third-party packages
 
 ## Installation
@@ -196,8 +196,9 @@ launchctl kickstart gui/$(id -u)/com.supermemory.digest  # trigger immediately
 launchctl print gui/$(id -u)/com.supermemory.digest      # check status
 ```
 
+- Codex skips inherited records before `subagent_history_start_ordinal` and keeps the child's own work. OpenCode sends only changed or new content. Renaming a session does not replay its messages. The first scan uses message and part timestamps to initialize fingerprints for old cursors. Subsequent scans can detect edits within the same millisecond.
 - `digest.sh` is the scheduler: it exits immediately when there is no ready backlog (zero token cost); with a backlog it selects codex, then opencode, Kimi Code, and Claude Code. Codex uses `--ephemeral` and Claude uses `--no-session-persistence`; every worker's first prompt starts with `super-memory digest`. Parsers also recognize historical worker prompts, while OpenCode retains title detection. Codex and OpenCode exclude worker descendants. Filtering happens during discovery for both `pending` and `ingest`, including sessions with saved cursors.
-- Internal [Super-RSI](https://github.com/chaocai2001/super-rsi) review, repair, and dedicated learning sessions are excluded: a first actual task beginning with `super-rsi review` / `super-rsi learning`, or a shell-tool invocation of `super-rsi auto`, excludes the entire session. Separate and combined context messages are removed before locating the actual task; OpenCode also recognizes JSON-quoted wrappers. Saved incremental cursors do not bypass filtering. Ordinary discussion, printed examples, tool output, and prefixes in later user messages do not trigger exclusion.
+- Internal [Super-RSI](https://github.com/chaocai2001/super-rsi) review, repair, and dedicated learning sessions are excluded: a first actual task beginning with `super-rsi review` / `super-rsi learning`, or a shell-tool invocation of `super-rsi auto`, excludes the entire session. Separate and combined context messages are removed before locating the actual task; OpenCode recognizes both JSON strings and literal quotes around multiline worker prompts. Saved incremental cursors do not bypass filtering. Ordinary discussion, printed examples, tool output, and prefixes in later user messages do not trigger exclusion.
 - Command detection reads raw tool arguments before transcript clipping, including long inputs. OpenCode checks inline content, external parts, and both legacy and current SQLite records. Codex and OpenCode also exclude descendants at every level. `apply` rechecks old checkpoints against source logs and discovery results, preventing excluded sessions from writing wiki content or advancing their cursors. The local static parser needs no [Super-RSI](https://github.com/chaocai2001/super-rsi) installation or CLI invocation. For dynamic calls that cannot be recognized statically, begin the dedicated learning session's first actual task with `super-rsi learning`. Previously written wiki content is preserved.
 - Set `SM_DIGEST_WORKER=opencode` to select a preferred worker; supported values are `auto` (default), `codex`, `opencode`, `kimi`, and `claude`. Each harness is attempted at most three times per run, stopping immediately on success. After the third failure, the scheduler switches to another installed harness using its own CLI and model configuration. All errors follow the same retry rule; quota exhaustion is no longer detected separately. Log sources still include all detected harnesses. Set `OPENCODE_MODEL=provider/model` to select the OpenCode background model. Reinstalling preserves the launchd worker selection, `OPENCODE_BIN`, and `OPENCODE_MODEL`.
 - After the first and second failures of the same worker, the scheduler waits 5 minutes and 15 minutes respectively; after the third failure it switches immediately. Set `SM_DIGEST_RETRY_BACKOFF_SECONDS=300,900` to change these delays. The single-instance lock and session budget are shared across retries and fallback. Failure counts are not persisted, so the next run starts with the preferred worker again. Historical `digest-quota.json` files are ignored. Running `digest_<harness>.sh` directly bypasses the scheduler, retries, and cross-harness fallback.
@@ -222,7 +223,7 @@ launchctl print gui/$(id -u)/com.supermemory.digest      # check status
   wiki/pages/<slug>.md   # entity/topic pages: front-matter (title/summary/sources) + sectioned body + [[cross-links]]
   wiki/index.md          # global index, auto-rebuilt from front-matter
   wiki/log.md            # session timeline
-  state.json             # incremental cursors (codex/Kimi Code/Claude Code = byte offset, opencode = session update timestamp; delete to rescan everything)
+  state.json             # incremental cursors (codex/Kimi Code/Claude Code = byte offset, OpenCode = content fingerprints and activity time; delete to rescan everything)
   digest.log             # scheduled-job log
   digest.lock            # scheduler mutex (the file may persist; the lock is held by the process)
 ```
@@ -258,7 +259,7 @@ All memory is plain markdown — edit it directly, manage it with git, or open i
 ```
 src/super_memory/      # CLI implementation (standard library, zero dependencies)
   parser_codex.py      #   codex: jsonl → condensed transcript (byte-offset cursor)
-  parser_opencode.py   #   opencode: opencode.db sqlite (legacy JSON directory fallback) → condensed transcript (update-timestamp cursor)
+  parser_opencode.py   #   opencode: opencode.db sqlite (legacy JSON directory fallback) → condensed transcript (content fingerprints and activity time)
   parser_kimi.py       #   Kimi Code: main-Agent wire.jsonl → condensed transcript (byte-offset cursor)
   parser_claude.py     #   Claude Code: project jsonl → condensed transcript (byte-offset cursor)
   state.py             #   incremental cursors

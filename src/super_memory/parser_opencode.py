@@ -19,7 +19,9 @@ Storage layout (three generations; the sqlite store is preferred when present):
 
 from __future__ import annotations
 
+import hashlib
 import json
+from collections import Counter
 import os
 import sqlite3
 from contextlib import closing
@@ -49,6 +51,11 @@ def _task_prompt_text(text: str) -> str:
         try:
             decoded, end = json.JSONDecoder().raw_decode(text)
         except json.JSONDecodeError:
+            # OpenCode run can surround a multi-line argument with literal
+            # quotes without escaping newlines or the JSON inside the prompt.
+            inner = text[1:-1].strip()
+            if text.endswith('"') and "\n" in text and (is_rsi_prompt(inner) or inner.startswith(DIGEST_PROMPT_PREFIXES)):
+                return inner
             return text
         if not isinstance(decoded, str):
             return text
@@ -87,9 +94,45 @@ class Transcript:
     started_at: str
     source_file: str
     turns: list[Turn] = field(default_factory=list)
+    fingerprints: list[str] = field(default_factory=list)
+    activity_ms: int = 0
 
     def has_content(self) -> bool:
-        return any(t.role in ("user", "assistant") for t in self.turns)
+        return any(t.role in ("user", "assistant", "tool_output") and t.text.strip() for t in self.turns)
+
+    def snapshot_id(self) -> str:
+        return hashlib.sha256("".join(self.fingerprints).encode()).hexdigest()
+
+
+class _Delta:
+    """Track rendered turns by native message ID, retaining duplicate occurrences."""
+
+    def __init__(self, previous: list[str] | None):
+        self.previous = previous
+        self.remaining = Counter(previous or ())
+        self.turns: list[Turn] = []
+        self.fingerprints: list[str] = []
+
+    def add(self, mid: str, role: str, ts: str, parts: list[dict], changed: bool) -> None:
+        for part in parts:
+            turns = []
+            _append_part_turns(turns, role, ts, part)
+            for turn in turns:
+                identity = json.dumps([mid, turn.role, turn.text], ensure_ascii=False)
+                key = hashlib.sha256(identity.encode()).hexdigest()
+                self.fingerprints.append(key)
+                if self.remaining[key]:
+                    self.remaining[key] -= 1
+                elif self.previous is not None or changed:
+                    self.turns.append(turn)
+
+    def finish(self, sid: str, cwd: str, started: str, key: str, updated: int, cursor: int):
+        if not self.turns and updated <= cursor and (self.previous or []) == self.fingerprints:
+            return None, cursor
+        # A logical step distinguishes edits with identical native timestamps.
+        # Idle checks always use the actual activity time.
+        end = max(updated, cursor + 1)
+        return Transcript(sid, cwd, started, key, self.turns, self.fingerprints, updated), end
 
 
 def _clip(text: str, limit: int) -> str:
@@ -289,14 +332,9 @@ def _json_activity(path: Path, data: dict) -> int:
     )
 
 
-def parse_session(session_path: Path, cursor_ms: int = 0) -> tuple[Transcript | None, int]:
-    """Parse one opencode session into a transcript.
-
-    Returns (transcript, end_cursor). transcript is None when the session has
-    not been updated past cursor_ms. The cursor is the latest session/message/part
-    activity in milliseconds (including JSON file mtimes); the whole session is re-rendered on each change (wiki
-    append dedupe makes re-distillation idempotent).
-    """
+def parse_session(session_path: Path, cursor_ms: int = 0, previous: list[str] | None = None,
+                  *, bootstrap: bool = False) -> tuple[Transcript | None, int]:
+    """Use content fingerprints when available, native activity for legacy cursors."""
     meta = _load_json(session_path)
     if meta is None:
         return None, cursor_ms
@@ -313,41 +351,29 @@ def parse_session(session_path: Path, cursor_ms: int = 0) -> tuple[Transcript | 
         for path in messages_dir.glob("*.json"):
             data = _load_json(path)
             if data is not None:
-                updated = max(updated, _json_activity(path, data))
+                activity = _json_activity(path, data)
                 parts = []
                 parts_dir = storage_dir / "part" / (data.get("id") or path.stem)
                 for part_path in sorted(parts_dir.glob("*.json")):  # IDs are time-ordered.
                     part = _load_json(part_path)
                     if part is not None:
-                        updated = max(updated, _json_activity(part_path, part))
+                        activity = max(activity, _json_activity(part_path, part))
                         parts.append(part)
-                messages.append((data, parts))
-        messages.sort(key=lambda item: item[0].get("time", {}).get("created", 0))
+                updated = max(updated, activity)
+                messages.append((data, parts, data.get("id") or path.stem, activity))
+        messages.sort(key=lambda item: (item[0].get("time", {}).get("created", 0), item[2]))
 
-    if updated <= cursor_ms:
+    if updated <= cursor_ms and previous is None and not bootstrap:
         return None, cursor_ms
 
-    turns: list[Turn] = []
-    for msg, parts in messages:
+    delta = _Delta(previous)
+    for msg, parts, mid, activity in messages:
         role = msg.get("role", "")
         if role not in ("user", "assistant"):
             continue
         ts = _iso(msg.get("time", {}).get("created"))
-        for part in _merge_parts(_inline_parts(msg), parts):
-            _append_part_turns(turns, role, ts, part)
-
-    if not turns and not cwd:
-        return None, updated
-    return (
-        Transcript(
-            session_id=session_id,
-            cwd=cwd,
-            started_at=started_at,
-            source_file=str(session_path),
-            turns=turns,
-        ),
-        updated,
-    )
+        delta.add(mid, role, ts, _merge_parts(_inline_parts(msg), parts), not cursor_ms or activity > cursor_ms)
+    return delta.finish(session_id, cwd, started_at, str(session_path), updated, cursor_ms)
 
 
 DB_KEY_PREFIX = "sqlite://"
@@ -523,7 +549,7 @@ def _first_db_user_prompt(conn: sqlite3.Connection, session_id: str) -> str:
     return ""
 
 
-def find_db_sessions(db_path: Path) -> list[str]:
+def find_db_sessions(db_path: Path, *, with_messages_only: bool = False) -> list[str]:
     """Unit keys for SQLite sessions, excluding digest workers and descendants."""
     if not db_path.is_file():
         return []
@@ -539,9 +565,15 @@ def find_db_sessions(db_path: Path) -> list[str]:
             rows = conn.execute(f"SELECT id, {title}, time_created, {parent} FROM {table}").fetchall()
             for session_id, title, created, parent_id in rows:
                 sessions[session_id] = (title or "", created, parent_id)
+        # Idle clients can create thousands of empty session shells. Keep
+        # them in the parent graph, but never schedule work for empty shells.
+        populated = set()
+        for table in ("message", "session_message"):
+            if _table_exists(conn, table):
+                populated.update(row[0] for row in conn.execute(f"SELECT DISTINCT session_id FROM {table}"))
         digest_ids = {
             session_id for session_id, (title, _, _) in sessions.items()
-            if not title.startswith(DIGEST_TITLE_PREFIX)
+            if session_id in populated and not title.startswith(DIGEST_TITLE_PREFIX)
             and (_is_digest_prompt(_first_db_user_prompt(conn, session_id))
                  or _db_runs_auto(conn, session_id))
         }
@@ -553,12 +585,28 @@ def find_db_sessions(db_path: Path) -> list[str]:
     return [
         db_key(db_path, session_id)
         for session_id, _ in sorted(sessions.items(), key=lambda item: item[1][1])
-        if session_id not in excluded
+        if session_id not in excluded and (not with_messages_only or session_id in populated)
     ]
 
 
-def parse_db_session(db_path: Path, session_id: str, cursor_ms: int = 0) -> tuple[Transcript | None, int]:
-    """Parse one session from the sqlite store; same cursor semantics as parse_session."""
+def _changed_messages(conn: sqlite3.Connection, sid: str, cursor: int) -> set[str]:
+    """Bootstrap old timestamp-only checkpoints without replaying earlier messages."""
+    changed = set()
+    for table in ("message", "session_message", "part", "session_part"):
+        columns = _table_columns(conn, table)
+        times = [name for name in ("time_created", "time_updated") if name in columns]
+        if times:
+            key = "message_id" if table in ("part", "session_part") else "id"
+            condition = " OR ".join(f"{name} > ?" for name in times)
+            rows = conn.execute(f"SELECT {key} FROM {table} WHERE session_id = ? AND ({condition})",
+                                (sid, *[cursor] * len(times)))
+            changed.update(row[0] for row in rows)
+    return changed
+
+
+def parse_db_session(db_path: Path, session_id: str, cursor_ms: int = 0,
+                     previous: list[str] | None = None, *, bootstrap: bool = False) -> tuple[Transcript | None, int]:
+    """Parse one session in a consistent SQLite snapshot."""
     conn = _connect(db_path)
     try:
         row = None
@@ -575,11 +623,14 @@ def parse_db_session(db_path: Path, session_id: str, cursor_ms: int = 0) -> tupl
             return None, cursor_ms
         cwd, created = row
         updated = _db_activity(conn, session_id)
-        if updated <= cursor_ms:
+        if updated <= cursor_ms and previous is None and not bootstrap:
             return None, cursor_ms
 
         messages = _db_messages(conn, session_id)
-        turns: list[Turn] = []
+        changed = None
+        if messages and cursor_ms and previous is None:
+            changed = _changed_messages(conn, session_id, cursor_ms) if updated > cursor_ms else set()
+        delta = _Delta(previous)
         for message_id, (m_created, _, message_type, data, legacy_data) in sorted(
             messages.items(), key=lambda item: (item[1][0], item[1][1], item[0])
         ):
@@ -595,33 +646,21 @@ def parse_db_session(db_path: Path, session_id: str, cursor_ms: int = 0) -> tupl
             if legacy and not _has_text(parts):
                 # A migrated message can retain its only text in the legacy inline copy.
                 parts = _merge_parts(_inline_parts(legacy), parts)
-            for part in parts:
-                _append_part_turns(turns, role, ts, part)
+            delta.add(message_id, role, ts, parts, changed is None or message_id in changed)
     except sqlite3.Error:
         return None, cursor_ms
     finally:
         conn.close()
 
-    if not turns and not cwd:
-        return None, updated
-    return (
-        Transcript(
-            session_id=session_id,
-            cwd=cwd or "",
-            started_at=_iso(created),
-            source_file=db_key(db_path, session_id),
-            turns=turns,
-        ),
-        updated,
-    )
+    return delta.finish(session_id, cwd or "", _iso(created), db_key(db_path, session_id), updated, cursor_ms)
 
 
-def parse_unit(key: str, cursor_ms: int = 0) -> tuple[Transcript | None, int]:
+def parse_unit(key: str, cursor_ms: int = 0, previous: list[str] | None = None) -> tuple[Transcript | None, int]:
     """Parse a unit key: a sqlite:// key for the db store, otherwise a legacy JSON path."""
     if key.startswith(DB_KEY_PREFIX):
         db_path, session_id = split_db_key(key)
-        return parse_db_session(db_path, session_id, cursor_ms)
-    return parse_session(Path(key), cursor_ms)
+        return parse_db_session(db_path, session_id, cursor_ms, previous, bootstrap=True)
+    return parse_session(Path(key), cursor_ms, previous, bootstrap=True)
 
 
 def render_transcript(t: Transcript) -> str:

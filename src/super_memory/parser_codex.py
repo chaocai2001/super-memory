@@ -8,7 +8,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .session_filter import is_rsi_session, task_text
+from .session_filter import is_rsi_prompt, is_rsi_session, task_text
 
 DEFAULT_SESSIONS_DIR = Path.home() / ".codex" / "sessions"
 
@@ -70,6 +70,11 @@ def _user_text(content) -> str:
     return "" if text.startswith("# AGENTS.md instructions") else text
 
 
+def _history_end(metadata: dict) -> int:
+    ordinal = metadata.get("subagent_history_start_ordinal")
+    return ordinal if type(ordinal) is int and ordinal > 0 else 0
+
+
 def _discovery_metadata(path: Path) -> tuple[str, str | None, bool]:
     rsi_session = is_rsi_session(path)
     session_id = path.stem
@@ -77,9 +82,11 @@ def _discovery_metadata(path: Path) -> tuple[str, str | None, bool]:
         session_id = "-".join(path.stem.rsplit("-", 5)[-5:])
     parent_id = None
     seen_meta = False
+    history_end = 0
+    inherited_prompt = False
     try:
         with path.open("rb") as fh:
-            for raw in fh:
+            for ordinal, raw in enumerate(fh):
                 if not raw.endswith(b"\n"):
                     break
                 try:
@@ -104,6 +111,7 @@ def _discovery_metadata(path: Path) -> tuple[str, str | None, bool]:
                                 parent_id = spawn.get("parent_thread_id")
                     if not parent_id and payload.get("session_id") != session_id:
                         parent_id = payload.get("session_id")
+                    history_end = _history_end(payload)
                     seen_meta = True
                 if record.get("type") != "response_item" or payload.get("type") != "message":
                     continue
@@ -112,7 +120,13 @@ def _discovery_metadata(path: Path) -> tuple[str, str | None, bool]:
                 text = _user_text(payload.get("content"))
                 if not text:
                     continue
-                return session_id, parent_id, rsi_session or text.startswith(DIGEST_PROMPT_PREFIXES)
+                if ordinal < history_end and inherited_prompt:
+                    continue
+                if rsi_session or is_rsi_prompt(text) or text.startswith(DIGEST_PROMPT_PREFIXES):
+                    return session_id, parent_id, True
+                if ordinal >= history_end:
+                    return session_id, parent_id, False
+                inherited_prompt = True
     except OSError:
         pass
     return session_id, parent_id, rsi_session
@@ -172,6 +186,7 @@ def parse_file(path: Path, offset: int = 0) -> tuple[Transcript | None, int]:
     end_offset = offset + len(chunk)
 
     raw_lines = chunk.split(b"\n")
+    history_end = 0
     if header:
         try:
             metadata = json.loads(header)
@@ -181,7 +196,9 @@ def parse_file(path: Path, offset: int = 0) -> tuple[Transcript | None, int]:
             # Restore session identity without replaying any earlier messages.
             raw_lines.insert(0, header)
 
-    for raw in raw_lines:
+    for ordinal, raw in enumerate(raw_lines):
+        if ordinal and ordinal < history_end:
+            continue
         raw = raw.decode("utf-8", errors="replace").strip()
         if not raw:
             continue
@@ -202,6 +219,15 @@ def parse_file(path: Path, offset: int = 0) -> tuple[Transcript | None, int]:
                 cwd = payload.get("cwd") or cwd
                 started_at = (payload.get("timestamp") or ts)[:19]
                 seen_session_meta = True
+                history_end = _history_end(payload)
+                if history_end and offset:
+                    # The saved cursor can fall inside the copied prefix. A
+                    # synthetic header was inserted before this incremental read.
+                    with path.open("rb") as source:
+                        skipped = 0
+                        while skipped < history_end and source.tell() < offset and source.readline():
+                            skipped += 1
+                    history_end = 1 + history_end - skipped
             continue
 
         if rtype != "response_item" or not isinstance(payload, dict):

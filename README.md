@@ -2,7 +2,7 @@
 
 # Super Memory -- AI agent 的跨 harness 长期记忆
 
-**v0.2.7** 修复了 OpenCode 迁移时漏记正文、Wiki 同名章节覆盖和过期结果写入等问题，改进了召回截断和最新日志显示。[变更记录](CHANGELOG.md)
+**v0.2.8** 按消息内容增量消化 OpenCode 会话，跳过内部工作会话和 Codex 子会话继承的历史。[变更记录](CHANGELOG.md)
 
 <p align="center">
   <a href="promo/super-memory-30s.mp4">
@@ -36,7 +36,7 @@ super-memory 给 AI agent 装上**跨会话、跨 harness 的长期记忆**：ag
 
 - 不同harness的会话被蒸馏进**同一个 wiki**：在 codex 里沉淀的决策，在 opencode 的新会话里直接可用，反之亦然。换 harness、混用 harness 都不再意味着记忆清零
 - 记忆是本地纯 markdown（`~/.super-memory/wiki/`），不绑定任何 harness 的私有格式——未来接入新 harness（或你自己换用新 agent），只要装上对应 skill 就能立刻继承全部历史记忆
-- 各 harness 的消化互不干扰又汇入一体：各自独立的解析器和增量游标（codex 按字节偏移、opencode 按 session/message/part 的最新活动时间戳、Kimi Code 按 wire.jsonl 字节偏移、Claude Code 按项目 JSONL 字节偏移），产出遵循同一套 wiki 原则（一个事实一个页面、页面互链、来源可回溯），不会因为来源不同而割裂
+- 各 harness 的消化互不干扰又汇入一体：各自独立的解析器和增量游标（codex 按字节偏移、opencode 按消息 ID、内容指纹和活动时间、Kimi Code 按 wire.jsonl 字节偏移、Claude Code 按项目 JSONL 字节偏移），产出遵循同一套 wiki 原则（一个事实一个页面、页面互链、来源可回溯），不会因为来源不同而割裂
 
 **不只跨 harness，也跨机器——记忆是可迁移、可版本管理的个人资产。**
 
@@ -96,7 +96,7 @@ supermemory apply ──► ~/.super-memory/wiki/
 - **蒸馏由后台 agent 完成**：LLM 只做"判断"，不碰"存储"；`apply` 校验 ops schema 后落盘。普通任务开始只召回，不顺带消化；显式「记住 / 纠正」仍立即写入 wiki
 - **最终一致**：自动记忆通常在会话静默 10–15 分钟后可检索；睡眠、关机期间错过的调度会在唤醒或登录后补跑，原始日志和游标不会丢失
 - **确认契约**：只有被 agent 明确列入结果的 session 才推进游标，分批消化不丢数据、中断可续
-- **增量幂等**：codex 按字节偏移增量读取，opencode 按 session/message/part 的最新活动时间戳、Kimi Code 按 wire.jsonl 字节偏移、Claude Code 按项目 JSONL 字节偏移增量读取；重复运行零重复工作，append 自动去重
+- **增量幂等**：codex 按字节偏移增量读取，opencode 按消息 ID、内容指纹和活动时间、Kimi Code 按 wire.jsonl 字节偏移、Claude Code 按项目 JSONL 字节偏移增量读取；重复运行零重复工作，append 自动去重
 - **零依赖**：Python ≥ 3.11 标准库实现，无第三方包
 
 ## 安装
@@ -195,8 +195,9 @@ launchctl kickstart gui/$(id -u)/com.supermemory.digest  # 立即触发
 launchctl print gui/$(id -u)/com.supermemory.digest      # 查看状态
 ```
 
+- Codex 子会话按 `subagent_history_start_ordinal` 跳过继承的历史记录，保留子会话自己的内容。OpenCode 只提交新增或变化的消息内容，改标题不会重复蒸馏。首次升级时，旧游标按消息和分段的时间戳建立指纹基线。此后同一毫秒内的编辑也能被识别。
 - `digest.sh` 是调度器：无 ready backlog 直接退出（零 token 消耗）；有积压时按 codex → opencode → Kimi Code → Claude Code 的顺序选择 worker。Codex 使用 `--ephemeral`，Claude 使用 `--no-session-persistence`；所有 worker 的首条提示统一以 `super-memory digest` 开头。解析器同时识别历史 worker 提示，OpenCode 还保留标题识别；Codex 和 OpenCode 连同 worker 的派生会话一起排除。过滤在日志发现阶段执行，对 `pending` 和 `ingest` 以及已有游标都生效。
-- [Super-RSI](https://github.com/chaocai2001/super-rsi) 的内部评审、修订与专用学习会话也会排除：首条真实任务以 `super-rsi review` / `super-rsi learning` 开头，或终端工具调用 `super-rsi auto`，整条会话都会跳过。独立和合并的上下文消息会先被剥离，再查找真实任务；OpenCode 还兼容 JSON 引号包装。已有增量游标不会绕过过滤。普通讨论、打印示例、工具输出和普通会话中后续出现的前缀不触发排除。
+- [Super-RSI](https://github.com/chaocai2001/super-rsi) 的内部评审、修订与专用学习会话也会排除：首条真实任务以 `super-rsi review` / `super-rsi learning` 开头，或终端工具调用 `super-rsi auto`，整条会话都会跳过。独立和合并的上下文消息会先被剥离，再查找真实任务；OpenCode 同时识别 JSON 字符串和以双引号包裹的多行工作提示。已有增量游标不会绕过过滤。普通讨论、打印示例、工具输出和普通会话中后续出现的前缀不触发排除。
 - 命令检测读取原始工具参数，长参数不会因转录截断而漏过；OpenCode 同时检查内联、外部 part 与新旧 SQLite 记录。Codex 和 OpenCode 连同多级派生会话一起排除。`apply` 复查旧检查点的原始日志及发现结果，阻止被排除会话写入 wiki 或推进其游标。检测使用本项目内的纯解析器，不依赖 [Super-RSI](https://github.com/chaocai2001/super-rsi) 安装或调用其 CLI；无法静态识别的动态调用应在专用学习会话的首条真实任务中使用 `super-rsi learning` 前缀。历史已写入的记忆不会自动删除。
 - `SM_DIGEST_WORKER=opencode` 可指定首选消化 worker；支持 `auto`（默认）、`codex`、`opencode`、`kimi`、`claude`。每个 harness 每轮最多尝试三次，任一尝试成功即停止；第三次失败后切换其他已安装的 harness，并沿用各自的 CLI 和模型配置。所有错误使用同一重试规则，不再单独识别配额耗尽。日志来源仍自动覆盖所有 harness。可用 `OPENCODE_MODEL=provider/model` 固定 OpenCode 后台模型；worker 选择、`OPENCODE_BIN` 和 `OPENCODE_MODEL` 在重新安装 launchd 配置时保留。
 - 同一 worker 第一次、第二次失败后分别等待 5 分钟、15 分钟再重试，第三次失败后立即切换；可用 `SM_DIGEST_RETRY_BACKOFF_SECONDS=300,900` 调整。重试期间保留单实例锁，会话处理上限在重试和切换之间共享。失败次数不跨轮次保存，下一轮重新从首选 worker 开始；历史 `digest-quota.json` 不再使用。单独运行 `digest_<harness>.sh` 不经过调度器，也不执行重试或跨 harness 切换。
@@ -221,7 +222,7 @@ launchctl print gui/$(id -u)/com.supermemory.digest      # 查看状态
   wiki/pages/<slug>.md   # 实体/主题页：front-matter(标题/摘要/来源) + 分节正文 + [[互链]]
   wiki/index.md          # 全局索引，由 front-matter 自动重建
   wiki/log.md            # 会话时间线
-  state.json             # 增量游标（codex/Kimi Code/Claude Code=字节偏移，opencode=session/message/part 最新活动时间戳；删除后全量重扫）
+  state.json             # 增量游标（codex/Kimi Code/Claude Code=字节偏移，opencode=消息内容指纹和活动时间；删除后全量重扫）
   digest.log             # 定时任务日志
   digest.lock            # 定时/手工调度单实例锁（文件可长期存在，锁由进程持有）
 ```
@@ -257,7 +258,7 @@ launchctl print gui/$(id -u)/com.supermemory.digest      # 查看状态
 ```
 src/super_memory/      # CLI 实现（标准库，零依赖）
   parser_codex.py      #   codex：jsonl → 浓缩转录（字节偏移游标）
-  parser_opencode.py   #   opencode：opencode.db sqlite（旧版 JSON 目录回落）→ 浓缩转录（更新时间戳游标）
+  parser_opencode.py   #   opencode：opencode.db sqlite（旧版 JSON 目录回落）→ 浓缩转录（消息内容指纹和活动时间）
   parser_kimi.py       #   Kimi Code：主 Agent wire.jsonl → 浓缩转录（字节偏移游标）
   parser_claude.py     #   Claude Code：项目 jsonl → 浓缩转录（字节偏移游标）
   state.py             #   增量游标

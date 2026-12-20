@@ -8,6 +8,7 @@ from pathlib import Path
 from .rsi_invocations import tool_runs_auto
 
 RSI_PREFIXES = ("super-rsi review", "super-rsi learning")
+MEMORY_PREFIXES = ("super-memory digest", "你是 super-memory 记忆系统的无人值守消化 worker")
 CONTEXT_WRAPPER = re.compile(
     r"^(?:# AGENTS\.md instructions(?: for [^\n]+)?\r?\n\s*<INSTRUCTIONS>.*?</INSTRUCTIONS>"
     r"|<(?P<tag>environment_context|app-context|user_instructions)(?:\s[^>]*|)>.*?</(?P=tag)>)", re.DOTALL,
@@ -99,7 +100,7 @@ def is_rsi_session(path: Path) -> bool:
                 prompt, calls = _record_parts(record)
                 if prompt and not first_user:
                     first_user = True
-                    if is_rsi_prompt(prompt):
+                    if is_rsi_prompt(prompt) or prompt.startswith(MEMORY_PREFIXES):
                         return True
                 if any(tool_runs_auto(name, arguments) for name, arguments in calls):
                     return True
@@ -113,7 +114,7 @@ def is_rsi_turns(turns, check_prompt: bool = True) -> bool:
     for role, text in turns:
         if role == "user" and (prompt := task_text(text)) and not first_user:
             first_user = True
-            if check_prompt and is_rsi_prompt(prompt):
+            if check_prompt and (is_rsi_prompt(prompt) or prompt.startswith(MEMORY_PREFIXES)):
                 return True
         if role == "tool":
             name, separator, arguments = text.partition(": ")

@@ -8,7 +8,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from super_memory import parser_opencode
-from super_memory.cli import _collect_pending
+from super_memory.cli import _apply_session, _collect_pending
+from super_memory.wiki import WikiStore
 from super_memory.parser_opencode import db_key, find_db_sessions, find_sessions, parse_db_session, parse_session
 from super_memory.state import State
 
@@ -96,6 +97,77 @@ class ParserOpenCodeDBTests(unittest.TestCase):
                     "INSERT INTO session_part (message_id, session_id, ordinal, type, call_id, time_created, data) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (message_id, session_id, index, part["type"], part.get("id"), created + index, json.dumps(part)),
                 )
+
+    def test_restart_title_same_ms_append_edit_and_stale_checkpoint(self):
+        self.create_legacy_schema()
+        self.create_v2_schema()
+        for version in ("legacy", "v2"):
+            with self.subTest(version=version):
+                sid = f"ses_{version}"
+                root = self.db_path.parent / version
+                path = root / "state.json"
+                wiki = WikiStore(root / "wiki")
+                table, part = ("session", "part") if version == "legacy" else ("session_v2", "session_part")
+                getattr(self, f"add_{version}_session")(sid)
+
+                def append(mid, text):
+                    args = [sid, mid + sid, "user"]
+                    if version == "v2":
+                        args.append(1)
+                    getattr(self, f"add_{version}_message")(*args, 1730000001000, [{"type": "text", "text": text}])
+
+                def scan():
+                    state = State(path)
+                    pending, _ = _collect_pending(state, sources=["opencode"], db_path=self.db_path)
+                    state.save()
+                    return [item for item in pending if item["session_id"] == sid]
+
+                def confirm(meta):
+                    _apply_session(wiki, path, meta, {"session_id": sid, "ops": [], "log_entry": "checked"})
+
+                append("a", "first")
+                first, = scan()
+                confirm(first)
+                confirm(first)
+                self.assertEqual(scan(), [])
+                with self.connect() as conn:
+                    conn.execute(f"UPDATE {table} SET title='rename', time_updated=time_updated+1 WHERE id=?", (sid,))
+                self.assertEqual(scan(), [])
+                append("b", "second")
+                second, = scan()
+                self.assertNotIn("first", second["transcript"])
+                self.assertIn("second", second["transcript"])
+                with self.connect() as conn:
+                    conn.execute(f"UPDATE {part} SET data=? WHERE message_id=?",
+                                 (json.dumps({"type": "text", "text": "edited"}), "b" + sid))
+                with self.assertRaisesRegex(ValueError, "stale"):
+                    confirm(second)
+                edited, = scan()
+                self.assertIn("edited", edited["transcript"])
+                self.assertNotIn("first", edited["transcript"])
+                confirm(edited)
+                append("c", "first")
+                repeated, = scan()
+                self.assertEqual(repeated["turns"], 1)
+                self.assertIn("first", repeated["transcript"])
+                confirm(repeated)
+                self.assertEqual(scan(), [])
+                self.assertEqual((root / "wiki/log.md").read_text().count("<!-- checkpoint"), 3)
+
+    def test_timestamp_only_cursor_bootstraps_without_replaying_old_messages(self):
+        self.create_legacy_schema()
+        self.add_legacy_session("s")
+        self.add_legacy_message("s", "a", "user", 1730000001000, [{"type": "text", "text": "old"}])
+        key = db_key(self.db_path, "s")
+        state = State(self.db_path.parent / "state.json")
+        state.mark_distilled(key, 1730000004000, "s")
+        self.assertEqual(_collect_pending(state, sources=["opencode"], db_path=self.db_path)[0], [])
+        state.save()
+        self.assertTrue(State(state.path).files[key]["opencode_turns"])
+        self.add_legacy_message("s", "b", "user", 1730000001000, [{"type": "text", "text": "new"}])
+        pending, _ = _collect_pending(State(state.path), sources=["opencode"], db_path=self.db_path)
+        self.assertNotIn("old", pending[0]["transcript"])
+        self.assertIn("new", pending[0]["transcript"])
 
     def test_legacy_schema_remains_supported(self):
         self.create_legacy_schema()
@@ -575,6 +647,19 @@ class ParserOpenCodeJSONTests(unittest.TestCase):
         })
         transcript, cursor = parse_session(session, cursor)
         self.assertEqual(cursor, 1730000009000)
+
+    def test_json_parts_retain_multiplicity_and_only_emit_changes(self):
+        session = self.write("session/project/s.json", {"id": "s", "directory": "/tmp"})
+        self.write("message/s/m.json", {"id": "m", "role": "user", "text": "intro"})
+        self.write("part/m/a.json", {"type": "text", "text": "part"})
+        first, end = parse_session(session)
+        self.write("part/m/b.json", {"type": "text", "text": "part"})
+        second, end = parse_session(session, end, first.fingerprints)
+        self.assertEqual([t.text for t in second.turns], ["part"])
+        self.write("part/m/a.json", {"type": "text", "text": "revised"})
+        third, end = parse_session(session, end, second.fingerprints)
+        self.assertEqual([t.text for t in third.turns], ["revised"])
+        self.assertEqual(parse_session(session, end, third.fingerprints), (None, end))
 
     def test_json_digest_descendants_excluded_and_ordinary_children_preserved(self):
         for sid, title, parent in (

@@ -87,6 +87,21 @@ class ParserCodexTests(unittest.TestCase):
         self.assertEqual(pending[0]["cwd"], "/tmp/project")
         self.assertNotIn("old question", pending[0]["transcript"])
 
+    def test_fork_ordinal_skips_inherited_records_even_across_partial_reads(self):
+        header = self.record("session_meta", {"id": self.child_id, "parent_thread_id": self.session_id,
+                                               "subagent_history_start_ordinal": 3})
+        prefix = header + self.metadata() + self.message("copied")
+        self.path.write_bytes(prefix + self.message("local work", "assistant"))
+        for offset in (0, len(header), len(prefix)):
+            transcript, end = parse_file(self.path, offset)
+            self.assertEqual([turn.text for turn in transcript.turns], ["local work"])
+            self.assertEqual(transcript.read_offset, offset)
+            self.assertEqual(end, self.path.stat().st_size)
+        self.path.write_bytes(self.path.read_bytes() + self.message("next"))
+        self.assertEqual([t.text for t in parse_file(self.path, end)[0].turns], ["next"])
+        self.path.write_bytes(prefix + self.message("super-rsi review task"))
+        self.assertEqual(find_log_files(self.sessions_dir), [])
+
     def test_child_uses_own_id_in_full_and_incremental_reads(self):
         prefix = self.metadata(self.child_id, self.session_id)
         self.path.write_bytes(prefix + self.message("child question"))

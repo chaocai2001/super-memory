@@ -34,6 +34,10 @@ class State:
             if (not isinstance(entry, dict) or type(entry.get("offset")) is not int
                     or entry["offset"] < 0 or not isinstance(entry.get("session_id", ""), str)):
                 raise StateError(f"invalid cursor in {self.path} for {key}")
+            versions = entry.get("opencode_turns")
+            if versions is not None and (not isinstance(versions, list)
+                                         or not all(isinstance(v, str) and len(v) == 64 for v in versions)):
+                raise StateError(f"invalid OpenCode cursor in {self.path} for {key}")
         self.files = data["files"]
 
     @classmethod
@@ -69,12 +73,15 @@ class State:
     def offset_for(self, file_path: str) -> int:
         return int(self.files.get(file_path, {}).get("offset", 0))
 
-    def mark_distilled(self, file_path: str, offset: int, session_id: str) -> None:
+    def mark_distilled(self, file_path: str, offset: int, session_id: str,
+                       fingerprints: list[str] | None = None) -> None:
         self.files[file_path] = {
             "offset": offset,
             "session_id": session_id,
             "distilled": True,
         }
+        if fingerprints is not None:
+            self.files[file_path]["opencode_turns"] = fingerprints
 
     def reset(self, file_path: str) -> None:
         self.files.pop(file_path, None)

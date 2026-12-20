@@ -32,16 +32,18 @@ def _non_negative_int(value: str) -> int:
 
 def _seed_db_cursors(state: State, db_keys: list[str]) -> None:
     """Carry legacy JSON-file cursors over to sqlite keys for already-distilled sessions."""
-    legacy: dict[str, int] = {}
+    legacy: dict[str, dict] = {}
     for key, entry in state.files.items():
         session_id = entry.get("session_id", "")
         if key.startswith(parser_opencode.DB_KEY_PREFIX) or not session_id.startswith("ses_"):
             continue
-        legacy[session_id] = max(legacy.get(session_id, 0), int(entry.get("offset", 0)))
+        if session_id not in legacy or entry["offset"] > legacy[session_id]["offset"]:
+            legacy[session_id] = entry
     for key in db_keys:
         session_id = key.rsplit("#", 1)[1]
         if key not in state.files and session_id in legacy:
-            state.mark_distilled(key, legacy[session_id], session_id)
+            entry = legacy[session_id]
+            state.mark_distilled(key, entry["offset"], session_id, entry.get("opencode_turns"))
 
 
 def _source_units(source: str, state: State, sessions_dir: Path | None, storage_dir: Path | None,
@@ -58,7 +60,7 @@ def _source_units(source: str, state: State, sessions_dir: Path | None, storage_
         return [(str(p), "claude") for p in parser_claude.find_log_files(chome)]
     db = db_path or parser_opencode.default_db_path()
     if (db_path is not None or storage_dir is None) and db.is_file():
-        keys = parser_opencode.find_db_sessions(db)
+        keys = parser_opencode.find_db_sessions(db, with_messages_only=True)
         _seed_db_cursors(state, keys)
         return [(k, "opencode") for k in keys]
     odir = storage_dir or parser_opencode.default_storage_dir()
@@ -74,14 +76,15 @@ def _discover_units(sources: list[str] | None, state: State, sessions_dir: Path 
     return units
 
 
-def _parse_unit(key: str, source: str, cursor: int):
+def _parse_unit(key: str, source: str, cursor: int, state: State | None = None):
     if source == "codex":
         return parser_codex.parse_file(Path(key), cursor)
     if source == "kimi":
         return parser_kimi.parse_file(Path(key), cursor)
     if source == "claude":
         return parser_claude.parse_file(Path(key), cursor)
-    return parser_opencode.parse_unit(key, cursor)
+    previous = state.files.get(key, {}).get("opencode_turns") if state and cursor else None
+    return parser_opencode.parse_unit(key, cursor, previous)
 
 
 def _display_name(key: str) -> str:
@@ -138,14 +141,14 @@ def _collect_pending(state: State, limit: int = 0, sources: list[str] | None = N
             break
         cursor = state.offset_for(key)
         try:
-            transcript, end_cursor = _parse_unit(key, source, cursor)
+            transcript, end_cursor = _parse_unit(key, source, cursor, state)
         except OSError:
             continue
         if end_cursor == cursor:
             continue
         if idle_seconds:
             try:
-                last_activity_ms = (int(end_cursor) if source == "opencode"
+                last_activity_ms = (transcript.activity_ms if source == "opencode"
                                     else int(Path(key).stat().st_mtime * 1000))
             except OSError:
                 continue
@@ -153,7 +156,8 @@ def _collect_pending(state: State, limit: int = 0, sources: list[str] | None = N
                 deferred += 1
                 continue
         if transcript is None or not transcript.has_content():
-            state.mark_distilled(key, end_cursor, transcript.session_id if transcript else "")
+            state.mark_distilled(key, end_cursor, transcript.session_id if transcript else "",
+                                 getattr(transcript, "fingerprints", None))
             continue
         # Results identify sessions by ID; collect copied logs in separate batches.
         if transcript.session_id in session_ids:
@@ -169,7 +173,9 @@ def _collect_pending(state: State, limit: int = 0, sources: list[str] | None = N
             "turns": len(transcript.turns),
             "transcript": _render_unit(transcript, source),
         }
-        if source != "opencode":  # OpenCode cursors are timestamps, not byte offsets.
+        if source == "opencode":
+            entry["opencode_snapshot"] = transcript.snapshot_id()
+        else:
             entry["read_offset"] = transcript.read_offset
             entry["source_sha256"] = transcript.source_sha256
         pending.append(entry)
@@ -178,9 +184,10 @@ def _collect_pending(state: State, limit: int = 0, sources: list[str] | None = N
 
 def _verify_ingest_source(key: str, source: str, transcript, end: int) -> None:
     if source == "opencode":
-        # OpenCode renders a full snapshot. An edit may not change its timestamp.
+        # A delta and its source snapshot differ in turns, but must have
+        # identical message fingerprints even when activity time did not change.
         fresh, _ = _parse_unit(key, source, 0)
-        if fresh != transcript:
+        if fresh is None or fresh.fingerprints != transcript.fingerprints:
             raise ValueError("source contents changed; rescan the session")
         return
     _verify_checkpoint_source({
@@ -217,7 +224,7 @@ def cmd_ingest(args) -> int:
         start = state.offset_for(key)
         cursor = 0 if args.reprocess else start
         try:
-            transcript, end_cursor = _parse_unit(key, source, cursor)
+            transcript, end_cursor = _parse_unit(key, source, cursor, state)
         except OSError as e:
             print(f"skip {_display_name(key)}: {e}", file=sys.stderr)
             skipped += 1
@@ -227,7 +234,8 @@ def cmd_ingest(args) -> int:
             if not args.dry_run and end_cursor != start:
                 with State.locked(state.path) as current:
                     if current.offset_for(key) == start:
-                        current.mark_distilled(key, end_cursor, transcript.session_id if transcript else "")
+                        current.mark_distilled(key, end_cursor, transcript.session_id if transcript else "",
+                                               getattr(transcript, "fingerprints", None))
             skipped += 1
             continue
 
@@ -268,7 +276,7 @@ def cmd_ingest(args) -> int:
                 wiki.append_log(sess_date, transcript.cwd, result["log_entry"], transcript.session_id,
                                 (key, getattr(transcript, "read_offset", cursor), end_cursor,
                                  getattr(transcript, "source_sha256", "")))
-            current.mark_distilled(key, end_cursor, transcript.session_id)
+            current.mark_distilled(key, end_cursor, transcript.session_id, getattr(transcript, "fingerprints", None))
         print(f"ingested {_display_name(key)}: {len(applied)} ops ({', '.join(applied) or 'none'})")
         processed += 1
 
@@ -411,12 +419,19 @@ def _apply_session(wiki: WikiStore, state_path: Path, meta: dict, result: dict) 
         if (start is not None and current != start) or (start is None and current > end):
             raise ValueError("stale checkpoint: cursor changed; run pending again")
         _verify_checkpoint_source(meta)
+        fingerprints = None
+        if "opencode_snapshot" in meta:
+            fresh, fresh_end = _parse_unit(key, "opencode", current, state)
+            if (fresh is None or fresh_end != end or fresh.session_id != sid
+                    or fresh.snapshot_id() != meta["opencode_snapshot"]):
+                raise ValueError("stale OpenCode checkpoint: rescan the session")
+            fingerprints = fresh.fingerprints
         date = meta.get("date") or date_type.today().isoformat()
         applied = wiki.apply_ops(clean["ops"], f"session {short_session_id(sid)}, {date}", today=date)
         if clean["log_entry"]:
             wiki.append_log(date, meta.get("cwd", ""), clean["log_entry"], sid,
                             (key, meta.get("read_offset", start or 0), end, meta.get("source_sha256", "")))
-        state.mark_distilled(key, end, sid)
+        state.mark_distilled(key, end, sid, fingerprints)
     return applied
 
 
