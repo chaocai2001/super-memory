@@ -1,299 +1,300 @@
-[English](README.en.md) | **简体中文**
+# Super Memory -- Cross-harness long-term memory for AI agents
 
-# Super Memory -- AI agent 的跨 harness 长期记忆
+**English** · [简体中文](README.zh-CN.md)
 
-**v0.2.8** 按消息内容增量消化 OpenCode 会话，跳过内部工作会话和 Codex 子会话继承的历史。[变更记录](CHANGELOG.md)
+**v0.2.8** digests only changed OpenCode content and skips internal workers and inherited Codex history. [Changelog](CHANGELOG.md)
 
 <p align="center">
-  <a href="promo/super-memory-30s.mp4">
-    <img src="promo/super-memory-30s.gif" alt="super-memory 中文演示：Codex 写入项目约定，Claude Code 新会话自动召回" width="800">
+  <a href="promo/super-memory-30s-en.mp4">
+    <img src="promo/super-memory-30s-en.gif" alt="Super Memory demo: save a project convention in Codex and recall it in a new Claude Code session" width="800">
   </a>
 </p>
-<p align="center"><sub>30 秒看懂 super-memory：一次蒸馏，跨会话、跨 harness 复用。动图自动播放，或 <a href="promo/super-memory-30s.mp4">直接播放有声 MP4</a>。</sub></p>
+<p align="center"><sub>Super Memory in 30 seconds: digest once, reuse across sessions and harnesses. The GIF autoplays, or <a href="promo/super-memory-30s-en.mp4">play the MP4 with audio</a>.</sub></p>
 
-**每次开新会话，你的 AI agent 就失忆一次；换个 harness，记忆直接归零；而平台内置的记忆，你又看不见、改不了、带不走。**
+**Every new session, your AI agent forgets everything. Switch harnesses, and your memory resets to zero. And platform-built-in memory? You can't see it, edit it, or take it with you.**
 
-super-memory 给 AI agent 装上**跨会话、跨 harness 的长期记忆**：agent 自己把值得长期记住的知识（架构决策、项目约定、踩坑与解法、环境事实、你的偏好）蒸馏进一个本地纯 markdown 的 **LLM wiki**（Karpathy 提出的记忆组织模式），之后任何 harness 的新会话都自动召回。两个设计，对应两笔你能直接感受到的价值：
+super-memory gives AI agents **cross-session, cross-harness long-term memory**: the agent itself distills what's worth remembering (architecture decisions, project conventions, pitfalls and their fixes, environment facts, your preferences) into a local, plain-markdown **LLM wiki** (the memory organization pattern proposed by Karpathy), and any new session in any harness automatically recalls it. Two design choices, two benefits you can feel directly:
 
-- **记忆跟着人走，不跟着 harness 走**——周一在 codex 敲定的方案，周三在 opencode 直接生效。背景不用重复交代，决策不重新讨论，坑不踩第二次；换 harness、混用 harness 都不再是代价
-- **召回的是消化过的结论，不是原始碎片**——知识在写入时就被"编译"成 wiki（一个事实一个页面、去重合并、互链），agent 每次拿到的是成品，而不是一堆需要现场重读的原始会话碎片。而且记忆是一目录纯 markdown：agent 记住了什么、记错了什么，你随时看得见、随手改得动、用 git 管得住
+- **Memory follows you, not the harness** — a decision made in codex on Monday is live in opencode on Wednesday. No re-explaining context, no re-litigating decisions, no stepping into the same pit twice; switching or mixing harnesses is no longer a cost
+- **What gets recalled is digested conclusions, not raw fragments** — knowledge is "compiled" into a wiki at write time (one fact per page, dedup and merge, cross-links), so the agent gets finished answers instead of a pile of raw session fragments it has to re-read on the spot. And the memory is just a directory of markdown: you can always see what the agent remembered, fix what it got wrong, and manage it with git
 
-目前支持 [Codex](https://openai.com/codex/)、[opencode](https://opencode.ai)、[Kimi Code](https://www.kimi.com/code/) 和 [Claude Code](https://code.claude.com/)；每个 harness 的适配相互独立（解析器 + skill 模板 + 消化 worker 各一套），接入新 harness 只需照此加一组文件，记忆天然继承。
+Currently supports [Codex](https://openai.com/codex/), [opencode](https://opencode.ai), [Kimi Code](https://www.kimi.com/code/), and [Claude Code](https://code.claude.com/); each harness adapter is self-contained (its own parser + skill template + digest worker). Adding a new harness is just another set of files — and all existing memory carries over.
 
-蒸馏由后台 worker 复用各 harness 的 CLI 和订阅完成，不需要额外的 LLM API key；没有向量数据库，也没有常驻服务进程。
+Background workers reuse each harness's CLI and subscription for distillation, so no extra LLM API key is needed; there is no vector database or resident server process.
 
 
-## 优势
+## Why super-memory
 
-**跨 harness 的记忆打通——记忆跟着人走，不跟着 harness 走。**
+**Cross-harness memory — memory follows you, not the harness.**
 
 ```
-周一:  codex    里敲定架构方案      ─┐
-周二:  opencode 里踩了一个网关的坑  ─┼─► 同一个 wiki
-周三:  随便开哪个 harness           ─┘    ↑
-       → 周一的方案、周二的坑都在上下文里 ──┘
+Mon:  decisions made in codex       ─┐
+Tue:  a gateway pitfall in opencode ─┼─► one single wiki
+Wed:  open any harness              ─┘    ↑
+       → Mon's plan and Tue's pitfall ────┘
+       are already in context
 ```
 
-- 不同harness的会话被蒸馏进**同一个 wiki**：在 codex 里沉淀的决策，在 opencode 的新会话里直接可用，反之亦然。换 harness、混用 harness 都不再意味着记忆清零
-- 记忆是本地纯 markdown（`~/.super-memory/wiki/`），不绑定任何 harness 的私有格式——未来接入新 harness（或你自己换用新 agent），只要装上对应 skill 就能立刻继承全部历史记忆
-- 各 harness 的消化互不干扰又汇入一体：各自独立的解析器和增量游标（codex 按字节偏移、opencode 按消息 ID、内容指纹和活动时间、Kimi Code 按 wire.jsonl 字节偏移、Claude Code 按项目 JSONL 字节偏移），产出遵循同一套 wiki 原则（一个事实一个页面、页面互链、来源可回溯），不会因为来源不同而割裂
+- Sessions from different harnesses are distilled into **the same wiki**: what you work out in codex is directly usable in a new opencode session, and vice versa. Switching or mixing harnesses no longer means memory loss
+- Memory is local plain markdown (`~/.super-memory/wiki/`), not locked into any harness's private format — when a new harness is supported (or you switch to a new agent), installing its skill instantly inherits your entire history
+- Each harness digests independently yet converges into one: separate parsers and incremental cursors (codex by byte offset, OpenCode by message ID, content fingerprints and activity time, Kimi Code by wire.jsonl byte offset, Claude Code by project JSONL byte offset), but the output follows one set of wiki principles (one fact one page, cross-linked pages, traceable sources), so knowledge never fragments by origin
 
-**不只跨 harness，也跨机器——记忆是可迁移、可版本管理的个人资产。**
+**Not just cross-harness, but cross-machine — your memory is a portable, versionable personal asset.**
 
-- `~/.super-memory/wiki/` 就是一目录纯 markdown，可以复制或同步到另一台机器；装好 super-memory 后即可继续使用，不依赖原机器上的 harness 或会话数据
-- 可以把 wiki 放进 Git 仓库，甚至用 GitHub 私有仓库同步和备份：每次记忆变更都能 diff、review、回溯历史或回滚，记忆不再锁死在某台机器、某个产品里
+- `~/.super-memory/wiki/` is simply a directory of plain markdown: copy or sync it to another machine, install super-memory, and keep using it — no dependency on the original machine's harnesses or session data
+- You can put the wiki in a Git repository, or even use a private GitHub repository to sync and back it up: every memory change can be diffed, reviewed, traced through history, or rolled back. Your memory is no longer locked to one machine or product
 
-**记忆的载体是 Karpathy 式的 LLM wiki——写入时"编译"，而非检索时拼凑。**
+**The memory substrate is a Karpathy-style LLM wiki — "compiled" at write time, not assembled at retrieval time.**
 
-主流记忆方案大体三类，super-memory 选了第三条路：
+Mainstream memory solutions fall into three camps; super-memory takes the third path:
 
-| 方案 | 做法 | 短板 |
+| Approach | How it works | Weakness |
 |---|---|---|
-| 平台内置记忆（各 chat 产品的 memory 功能） | provider 黑盒托管 | 锁死在单个产品里：不可看、不可改、带不走，换产品即清零 |
-| RAG / 向量库记忆（Mem0 等） | 原始文本切成碎片存 embedding，每次查询临时检索、现场拼凑 | 检索 ≠ 理解：碎片从未被消化成知识；矛盾事实越积越多；还多一个向量库依赖 |
-| **LLM wiki（本项目）** | LLM 把原始会话**编译**成结构化 wiki 并持续维护 | 需要 agent 参与蒸馏——但这恰好复用 harness 订阅，零额外成本 |
+| Platform built-in memory (chat products' memory features) | Black-box hosted by the provider | Locked inside one product: invisible, uneditable, unportable — gone when you switch |
+| RAG / vector-store memory (Mem0 etc.) | Raw text chunked into embeddings; every query retrieves and assembles fragments on the fly | Retrieval ≠ understanding: fragments are never digested into knowledge; contradictory facts pile up; plus a vector DB dependency |
+| **LLM wiki (this project)** | The LLM **compiles** raw sessions into a structured wiki and maintains it over time | Requires an agent to do the distillation — but that reuses your harness subscription, at zero extra cost |
 
-- 模式出自 Karpathy 2026 年 4 月提出的 LLM Wiki（[作为 agent 记忆的分析](https://aaif.io/blog/karpathys-llm-wiki-as-agent-memory)）：原始会话是"源代码"，wiki 是"编译产物"。知识**只消化一次**，之后每次用的是成品，而不是让 LLM 每次重读原料
-- **去重与合并发生在写入时**：一个事实只住一个页面，过时的事实由 `revise` 修正——而不是往向量库里再塞一条和旧切片互相矛盾的新切片
-- `index.md` 按上下文窗口大小设计，agent 一眼看到全部记忆目录；检索只是"翻到对应页面"，理解早在写入时就已完成
-- 这也是跨 harness 打通的地基：wiki 是纯 markdown 的中立格式，天然不属于任何一家 harness
+- The pattern comes from Karpathy's LLM Wiki (April 2026; see [an analysis of it as agent memory](https://aaif.io/blog/karpathys-llm-wiki-as-agent-memory)): raw sessions are the "source code", the wiki is the "compiled artifact". Knowledge is **digested once**; afterwards you use the finished product instead of making the LLM re-read the raw material every time
+- **Dedup and merge happen at write time**: one fact lives on exactly one page, stale facts are fixed by `revise` — instead of pushing yet another contradicting chunk into a vector store
+- `index.md` is sized to fit a context window, so the agent sees the whole memory table of contents at a glance; retrieval is just "turning to the right page" — understanding was already done at write time
+- This is also the foundation of cross-harness memory: a wiki is a neutral plain-markdown format that belongs to no harness
 
-**蒸馏零额外成本。**
+**Distillation at zero extra cost.**
 
-- 「判断什么值得记」由后台 worker 完成，沿用你已付费的 harness 订阅，不需要额外申请和保管 LLM API key
-- 新任务自动召回；普通会话静默后由 launchd / cron 自动批量消化，主对话不额外调用 LLM；「记住 / 纠正」等显式请求仍立即写入
+- Background workers decide what's worth remembering, riding on the harness subscription you already pay for — no extra LLM API key to apply for and guard
+- New tasks recall automatically; launchd / cron digests idle sessions in batches without adding an LLM call to the main conversation. Explicit remember/correction requests still write immediately
 
-**确定性与可控性。**
+**Deterministic and controllable.**
 
-- LLM 只做"判断"，不碰"存储"：`pending`/`apply` 是确定性代码，ops 经 schema 校验后才落盘；确认契约保证只有 agent 明确确认的 session 才推进游标，分批消化不丢数据、中断可续
-- 每条事实带来源标签 `(session <id>, <date)`，可回溯到原始会话；记忆可 diff、可 git 管理、可用 Obsidian 打开、可手动编辑
-- 零依赖（Python ≥ 3.11 标准库）、无向量数据库、无 Web UI——整个系统就是几个脚本加一目录 markdown，出问题时每一环都可以直接检查和修复
+- The LLM only "judges", never "stores": `pending`/`apply` are deterministic code; ops are schema-validated before hitting disk; the acknowledgment contract advances the cursor only for sessions the agent explicitly confirmed — batched digestion loses nothing and resumes after interruption
+- Every fact carries a source tag `(session <id>, <date>)`, traceable back to the original session; memory can be diffed, git-managed, opened in Obsidian, edited by hand
+- Zero dependencies (Python ≥ 3.11 standard library), no vector database, no Web UI — the whole system is a few scripts plus a directory of markdown; every link in the chain can be inspected and fixed directly
 
-## 工作原理
+## How it works
 
 ```
-普通对话：只写原有会话日志，主链路零额外 LLM
+Normal chat: write only the existing session log, no extra LLM on the hot path
                   │
                   ▼
-launchd / cron 每 5 分钟本地检查
-  ├─ 无新增或会话仍活跃：退出，零 token
-  └─ 会话静默 10 分钟：启动后台 worker 批量消化
+launchd / cron checks locally every 5 minutes
+  ├─ no changes or session still active: exit with zero token cost
+  └─ session idle for 10 minutes: start a background worker and digest in batches
                   │
                   ▼
-supermemory pending --json ──► agent 阅读浓缩转录，产出 ops
+supermemory pending --json ──► agent reads condensed transcripts and produces ops
                   │
                   ▼
 supermemory apply ──► ~/.super-memory/wiki/
-确定性落盘 + 推进游标   pages/ + index.md + log.md
+deterministic write + cursor    pages/ + index.md + log.md
                   │
                   ▼
-新任务开始：supermemory inject "关键词"
-相关记忆进入 agent 上下文
+New task starts: supermemory inject "keywords"
+Relevant memory enters the agent's context
 
-显式「记住 / 纠正」：主 agent 立即写 wiki，不等后台调度
+Explicit remember/correction: the main agent writes immediately without waiting for the scheduler
 ```
 
-- **蒸馏由后台 agent 完成**：LLM 只做"判断"，不碰"存储"；`apply` 校验 ops schema 后落盘。普通任务开始只召回，不顺带消化；显式「记住 / 纠正」仍立即写入 wiki
-- **最终一致**：自动记忆通常在会话静默 10–15 分钟后可检索；睡眠、关机期间错过的调度会在唤醒或登录后补跑，原始日志和游标不会丢失
-- **确认契约**：只有被 agent 明确列入结果的 session 才推进游标，分批消化不丢数据、中断可续
-- **增量幂等**：codex 按字节偏移增量读取，opencode 按消息 ID、内容指纹和活动时间、Kimi Code 按 wire.jsonl 字节偏移、Claude Code 按项目 JSONL 字节偏移增量读取；重复运行零重复工作，append 自动去重
-- **零依赖**：Python ≥ 3.11 标准库实现，无第三方包
+- **Distillation is done by a background agent**: the LLM only "judges", never "stores"; `apply` writes to disk after validating the ops schema. Normal task startup recalls without digesting; explicit remember/correction requests still write immediately
+- **Eventual consistency**: automatic memories are usually searchable 10–15 minutes after a session becomes idle. Missed sleep/shutdown schedules are caught up after wake or login without losing source logs or cursors
+- **Acknowledgment contract**: the cursor advances only for sessions the agent explicitly lists in its results — batched digestion loses nothing, interruption is resumable
+- **Incremental and idempotent**: codex is read incrementally by byte offset, OpenCode by message ID, content fingerprints and activity time, Kimi Code by wire.jsonl byte offset, Claude Code by project JSONL byte offset; reruns do zero duplicate work, appends auto-dedupe
+- **Zero dependencies**: Python ≥ 3.11 standard library only, no third-party packages
 
-## 安装
+## Installation
 
-### 交给你的agent安装
+### Install with your agent
 
-把下面这句话发给你的 agent：
+Send this sentence to your agent:
 
 ```text
-请按项目文档安装 super-memory：https://github.com/chaocai2001/super-memory，自动完成本机接入和定时记忆蒸馏，并在安装后询问我是否进行首次记忆蒸馏。
+Install super-memory from https://github.com/chaocai2001/super-memory by following the project documentation. Set up the local integrations and scheduled memory distillation automatically, then ask whether I want to run initial memory distillation.
 ```
 
 <details>
-<summary>Agent 执行细节</summary>
+<summary>Agent instructions</summary>
 
-1. 检查 Python >= 3.11。优先下载并解压 [main.zip](https://github.com/chaocai2001/super-memory/archive/refs/heads/main.zip)，无需 Git；需要更新现有仓库时再用 Git。安装目录已存在时，不要删除或覆盖，先询问用户。
-2. 在安装目录运行 `./install.sh`，自动为本机检测到的所有 harness 安装。
-3. macOS 的 launchd 任务由安装脚本自动注册：每 5 分钟检查，静默 10 分钟后消化，登录与睡眠唤醒后补跑。Linux 经用户确认后用周期 cron + `@reboot` 执行 `scripts/digest.sh`。运行 `.venv/bin/supermemory status` 验证 CLI，并检查定时任务是否已生效。
-4. 安装加载时可能先做一次最多 5 个会话的常规补跑；大规模首次回灌仍需询问用户。确认后运行 `scripts/digest.sh --max-sessions 500`，检查 `~/.super-memory/digest.log`，最后汇报安装、定时任务和首次蒸馏结果。
+1. Check for Python >= 3.11. Prefer downloading and extracting [main.zip](https://github.com/chaocai2001/super-memory/archive/refs/heads/main.zip), which does not require Git; use Git when updating an existing repository. If the installation directory already exists, do not delete or overwrite it; ask the user first.
+2. Run `./install.sh` from the installation directory to install for every harness detected on the machine.
+3. The installer registers the launchd job on macOS: checks every 5 minutes, digests after 10 idle minutes, and catches up after login or wake. On Linux, ask for the user's consent before configuring periodic cron plus `@reboot` to run `scripts/digest.sh`. Verify the CLI with `.venv/bin/supermemory status` and confirm that the scheduled job is active.
+4. Loading the job may first run a regular catch-up capped at 5 sessions; large historical backfill still requires user confirmation. With confirmation, run `scripts/digest.sh --max-sessions 500`, check `~/.super-memory/digest.log`, and report the installation, scheduled-job, and initial-distillation results.
 
 </details>
 
-### 交给 Agent 更新
+### Update with your agent
 
-已经安装过的，把下面这句话发给你的 Agent：
+If super-memory is already installed, send this sentence to your agent:
 
 ```text
-请更新本机已安装的 super-memory：先定位安装目录，保留我的配置、~/.super-memory 记忆数据和本地修改；如果是 Git 仓库，从 https://github.com/chaocai2001/super-memory 拉取最新 main，否则先询问我更新方式。然后运行 ./install.sh 更新本机接入和定时任务，最后用 .venv/bin/supermemory status 验证。不要强行覆盖本地修改；如有冲突先问我。
+Update my existing super-memory installation. Locate the installation directory and preserve my configuration, ~/.super-memory memory data, and local changes. If it is a Git repository, pull the latest main from https://github.com/chaocai2001/super-memory; otherwise ask me how to update it. Then run ./install.sh to refresh the local integrations and scheduled job, and verify the installation with .venv/bin/supermemory status. Do not overwrite local changes; ask me about any conflicts.
 ```
 
-### 手动安装
+### Manual installation
 
 ```bash
 git clone https://github.com/chaocai2001/super-memory.git
 cd super-memory
-./install.sh                        # 缺省对本机检测到的 harness 全部安装
-./install.sh --harness codex        # 只装 codex
-./install.sh --harness opencode     # 只装 opencode（可重复传 --harness）
-./install.sh --harness=kimi         # 只装 Kimi Code
-./install.sh --harness=claude       # 只装 Claude Code
+./install.sh                        # default: install for every harness detected on this machine
+./install.sh --harness codex        # codex only
+./install.sh --harness opencode     # opencode only (--harness is repeatable)
+./install.sh --harness=kimi         # Kimi Code only
+./install.sh --harness=claude       # Claude Code only
 ```
 
-安装脚本会依次完成：
+The install script performs, in order:
 
-1. 创建 `.venv` 并安装 `supermemory` CLI
-2. 按 harness 安装 skill（codex → `~/.codex/skills/super-memory/`；opencode → `~/.config/opencode/skills/super-memory/`；Kimi Code → `${KIMI_CODE_HOME:-~/.kimi-code}/skills/super-memory/`；Claude Code → `${CLAUDE_CONFIG_DIR:-~/.claude}/skills/super-memory/`；触发词：记忆 / 消化积压 / 沉淀记忆 / remember / recall）
-3. 向对应全局指令文件追加记忆协议块（codex `~/.codex/AGENTS.md`；opencode `~/.config/opencode/AGENTS.md`；Kimi Code `${KIMI_CODE_HOME:-~/.kimi-code}/AGENTS.md`；Claude Code `${CLAUDE_CONFIG_DIR:-~/.claude}/CLAUDE.md`；幂等，带标记注释，可安全重装）
-4. 【仅 codex】把 `~/.super-memory` 合并进 `~/.codex/config.toml` 的 `[sandbox_workspace_write].writable_roots`（幂等；让 codex 沙箱直接可写记忆目录，记忆更新不触发审批，规避 auto_review 审批服务 503）
-5. 注册 launchd 定时任务 `com.supermemory.digest`（每 5 分钟检查、会话静默 10 分钟后消化，登录/唤醒后补跑；`./install.sh --no-launchd` 可跳过）
+1. Create `.venv` and install the `supermemory` CLI
+2. Install the skill per harness (codex → `~/.codex/skills/super-memory/`; opencode → `~/.config/opencode/skills/super-memory/`; Kimi Code → `${KIMI_CODE_HOME:-~/.kimi-code}/skills/super-memory/`; Claude Code → `${CLAUDE_CONFIG_DIR:-~/.claude}/skills/super-memory/`; trigger words: 记忆 / 消化积压 / 沉淀记忆 / remember / recall)
+3. Append the memory protocol block to each global instruction file (codex `~/.codex/AGENTS.md`; opencode `~/.config/opencode/AGENTS.md`; Kimi Code `${KIMI_CODE_HOME:-~/.kimi-code}/AGENTS.md`; Claude Code `${CLAUDE_CONFIG_DIR:-~/.claude}/CLAUDE.md`) — idempotent, marker-commented, safe to reinstall
+4. **[codex only]** Merge `~/.super-memory` into `[sandbox_workspace_write].writable_roots` in `~/.codex/config.toml` (idempotent; lets the codex sandbox write the memory directory directly, so memory updates don't trigger approvals — works around auto_review approval-service 503s)
+5. Register the launchd job `com.supermemory.digest` (checks every 5 minutes, digests after 10 idle minutes, catches up after login/wake; skip with `./install.sh --no-launchd`)
 
-要求：macOS（launchd 定时任务）；Linux 下 skill 与协议照常工作，定时消化可自行用 cron 跑 `scripts/digest.sh`。
+Requirements: macOS (for the launchd job); on Linux the skill and protocol work as usual — run `scripts/digest.sh` from cron for scheduled digestion.
 
-## 使用
+## Usage
 
-安装后**正常使用 codex / opencode / Kimi Code / Claude Code 即可**，无需手动操作。也可以主动驱动：
+After installation, **just use codex / opencode / Kimi Code / Claude Code normally** — nothing manual. You can also drive it actively:
 
-| 你在 agent 里说 | agent 做 |
+| You say to the agent | The agent does |
 |---|---|
-| 「之前我们讨论的 MCP 方案是什么」 | `inject` 召回相关记忆页 |
-| 「记住：这个项目统一用 pnpm」 | 写入 wiki 对应页面 |
-| 「消化积压 / 沉淀记忆」 | 跑一轮 pending → apply |
+| "之前我们讨论的 MCP 方案是什么" (what was the MCP approach we discussed) | `inject` recalls the relevant memory pages |
+| "记住：这个项目统一用 pnpm" (remember: this project uses pnpm) | Writes it into the corresponding wiki page |
+| "消化积压 / 沉淀记忆" (digest the backlog) | Runs a round of pending → apply |
 
-终端直接查看记忆：
+Inspect memory directly from the terminal:
 
 ```bash
-.venv/bin/supermemory status            # wiki 页数、消化进度
-.venv/bin/supermemory search "MCP" "网关"      # 关键词检索，可传多个改写查询（英文分词+词干 + 中文 bigram/unigram）
-.venv/bin/supermemory inject "SaaS" "订阅制"   # agent 实际会收到的记忆块
-cat ~/.super-memory/wiki/index.md       # 浏览全部记忆页（markdown，可直接用 Obsidian 打开）
+.venv/bin/supermemory status            # wiki page count, digestion progress
+.venv/bin/supermemory search "MCP" "网关"      # keyword search; multiple rephrased queries supported (English tokenize+stem + Chinese bigram/unigram)
+.venv/bin/supermemory inject "SaaS" "订阅制"   # the exact memory block the agent would receive
+cat ~/.super-memory/wiki/index.md       # browse all memory pages (markdown; opens in Obsidian)
 ```
 
-## CLI 参考
+## CLI reference
 
 ```bash
 supermemory [--wiki-dir DIR] [--state-dir DIR] <command>
 ```
 
-| 命令 | 说明 |
+| Command | Description |
 |---|---|
-| `pending [--json] [--limit N] [--idle-seconds N] [--source S]...` | 列出有待消化的会话；`--json` 输出 checkpoint 供 `apply` 使用，`deferred_sessions` 表示因仍在活跃而推迟的数量。`--idle-seconds N` 只返回至少 N 秒未更新的会话，默认 0 不过滤；被推迟的会话不会推进游标。`--source codex\|opencode\|kimi\|claude` 可重复，缺省自动探测本机已有的 harness；`--sessions-dir` / `--storage-dir` / `--db-path` / `--kimi-home` / `--claude-home` 可覆盖默认数据位置（Codex 默认读 `${CODEX_HOME:-~/.codex}/sessions`。OpenCode 默认优先读 SQLite，单独指定 `--storage-dir` 时读取该 JSON 目录。Kimi Code 默认读 `${KIMI_CODE_HOME:-~/.kimi-code}`；Claude Code 默认读 `${CLAUDE_CONFIG_DIR:-~/.claude}`） |
-| `apply --ops FILE --checkpoint FILE` | 逐会话校验和写入。无效操作、未知会话 ID 和过期检查点会返回非零状态，已成功确认的会话可以安全重试 |
-| `inject <query>... [--max-chars N]` | 输出可注入会话的相关记忆块（默认 4000 字符）；query 可传多个改写（中英/同义词）提高召回 |
-| `search <query>... [-n N]` | 关键词检索（英文分词+词干、中文 bigram+unigram）；query 可传多个 |
-| `status` | wiki 规模与消化进度 |
-| `ingest [--dry-run] [--reprocess] [--source S]...` | 备选：调 OpenAI 兼容 API 的无人值守批量蒸馏（LLM 配置：`SUPER_MEMORY_BASE_URL/API_KEY/MODEL` 环境变量优先，缺省回落到 codex、opencode 或 Kimi Code 的 provider 配置）。Kimi Code 回落只读取带 API key 的 provider；OAuth 登录请使用 Skill 或 `kimi -p` 主路径，无需额外 API key。Claude Code 的 Anthropic 兼容配置不作为此 API 路径的回落来源 |
+| `pending [--json] [--limit N] [--idle-seconds N] [--source S]...` | List sessions pending digestion; `--json` emits a checkpoint for `apply`, and `deferred_sessions` counts sessions postponed because they are still active. `--idle-seconds N` includes only sessions unchanged for at least N seconds (default 0 = no filter); deferred sessions do not advance cursors. `--source codex\|opencode\|kimi\|claude` is repeatable, defaults to auto-detecting installed harnesses; `--sessions-dir` / `--storage-dir` / `--db-path` / `--kimi-home` / `--claude-home` override default data locations (Codex defaults to `${CODEX_HOME:-~/.codex}/sessions`. OpenCode prefers SQLite by default. Supplying only `--storage-dir` selects that JSON directory. Kimi Code defaults to `${KIMI_CODE_HOME:-~/.kimi-code}`; Claude Code defaults to `${CLAUDE_CONFIG_DIR:-~/.claude}`) |
+| `apply --ops FILE --checkpoint FILE` | Validate and commit each session. Invalid operations, unknown session IDs and stale checkpoints return a nonzero status. Retrying a committed session skips its writes |
+| `inject <query>... [--max-chars N]` | Render the relevant-memory block for injection into a session (default 4000 chars); multiple query rephrasings (Chinese/English/synonyms) improve recall |
+| `search <query>... [-n N]` | Keyword search (English tokenize+stem, Chinese bigram+unigram); multiple queries supported |
+| `status` | Wiki size and digestion progress |
+| `ingest [--dry-run] [--reprocess] [--source S]...` | Alternative: unattended batch distillation via an OpenAI-compatible API (LLM config: `SUPER_MEMORY_BASE_URL/API_KEY/MODEL` env vars first, then codex, opencode, or Kimi Code provider config). Kimi fallback only reads providers with an API key; OAuth users should use the Skill or `kimi -p` main path, which needs no extra API key. Claude Code's Anthropic-compatible configuration is not a fallback for this API path |
 
-agent 产出的 ops schema 与 wiki 原则详见各 harness 的 skill 模板（`codex/SKILL.md` / `opencode/SKILL.md` / `kimi/SKILL.md` / `claude/SKILL.md`）。
+The ops schema the agent produces and the wiki principles are documented in each harness's skill template (`codex/SKILL.md` / `opencode/SKILL.md` / `kimi/SKILL.md` / `claude/SKILL.md`).
 
-## 定时消化管理
+## Managing scheduled digestion
 
 ```bash
-scripts/digest.sh                                        # 手动立即触发（默认不过滤活跃会话）
-scripts/digest.sh --idle-seconds 600                     # 只消化已静默 10 分钟的会话
-scripts/digest.sh --max-sessions 200                     # 本次最多消化 200 个会话
-launchctl kickstart gui/$(id -u)/com.supermemory.digest  # 立即触发
-launchctl print gui/$(id -u)/com.supermemory.digest      # 查看状态
+scripts/digest.sh                                        # trigger immediately (includes active sessions by default)
+scripts/digest.sh --idle-seconds 600                     # only digest sessions idle for at least 10 minutes
+scripts/digest.sh --max-sessions 200                     # digest at most 200 sessions in this run
+launchctl kickstart gui/$(id -u)/com.supermemory.digest  # trigger immediately
+launchctl print gui/$(id -u)/com.supermemory.digest      # check status
 ```
 
-- Codex 子会话按 `subagent_history_start_ordinal` 跳过继承的历史记录，保留子会话自己的内容。OpenCode 只提交新增或变化的消息内容，改标题不会重复蒸馏。首次升级时，旧游标按消息和分段的时间戳建立指纹基线。此后同一毫秒内的编辑也能被识别。
-- `digest.sh` 是调度器：无 ready backlog 直接退出（零 token 消耗）；有积压时按 codex → opencode → Kimi Code → Claude Code 的顺序选择 worker。Codex 使用 `--ephemeral`，Claude 使用 `--no-session-persistence`；所有 worker 的首条提示统一以 `super-memory digest` 开头。解析器同时识别历史 worker 提示，OpenCode 还保留标题识别；Codex 和 OpenCode 连同 worker 的派生会话一起排除。过滤在日志发现阶段执行，对 `pending` 和 `ingest` 以及已有游标都生效。
-- [Super-RSI](https://github.com/chaocai2001/super-rsi) 的内部评审、修订与专用学习会话也会排除：首条真实任务以 `super-rsi review` / `super-rsi learning` 开头，或终端工具调用 `super-rsi auto`，整条会话都会跳过。独立和合并的上下文消息会先被剥离，再查找真实任务；OpenCode 同时识别 JSON 字符串和以双引号包裹的多行工作提示。已有增量游标不会绕过过滤。普通讨论、打印示例、工具输出和普通会话中后续出现的前缀不触发排除。
-- 命令检测读取原始工具参数，长参数不会因转录截断而漏过；OpenCode 同时检查内联、外部 part 与新旧 SQLite 记录。Codex 和 OpenCode 连同多级派生会话一起排除。`apply` 复查旧检查点的原始日志及发现结果，阻止被排除会话写入 wiki 或推进其游标。检测使用本项目内的纯解析器，不依赖 [Super-RSI](https://github.com/chaocai2001/super-rsi) 安装或调用其 CLI；无法静态识别的动态调用应在专用学习会话的首条真实任务中使用 `super-rsi learning` 前缀。历史已写入的记忆不会自动删除。
-- `SM_DIGEST_WORKER=opencode` 可指定首选消化 worker；支持 `auto`（默认）、`codex`、`opencode`、`kimi`、`claude`。每个 harness 每轮最多尝试三次，任一尝试成功即停止；第三次失败后切换其他已安装的 harness，并沿用各自的 CLI 和模型配置。所有错误使用同一重试规则，不再单独识别配额耗尽。日志来源仍自动覆盖所有 harness。可用 `OPENCODE_MODEL=provider/model` 固定 OpenCode 后台模型；worker 选择、`OPENCODE_BIN` 和 `OPENCODE_MODEL` 在重新安装 launchd 配置时保留。
-- 同一 worker 第一次、第二次失败后分别等待 5 分钟、15 分钟再重试，第三次失败后立即切换；可用 `SM_DIGEST_RETRY_BACKOFF_SECONDS=300,900` 调整。重试期间保留单实例锁，会话处理上限在重试和切换之间共享。失败次数不跨轮次保存，下一轮重新从首选 worker 开始；历史 `digest-quota.json` 不再使用。单独运行 `digest_<harness>.sh` 不经过调度器，也不执行重试或跨 harness 切换。
-- macOS：`StartCalendarInterval` 每 5 分钟触发，睡眠唤醒后合并补跑；`RunAtLoad=true` 在登录/加载后补跑。默认 `SM_DIGEST_IDLE_SECONDS=600`，活跃会话只推迟、不推进游标
-- Linux：经用户确认后配置以下 cron（把 `REPO_DIR` 替换为安装目录）；`@reboot` 负责关机后的补跑，单实例锁避免与周期任务重叠：
+- Codex skips inherited records before `subagent_history_start_ordinal` and keeps the child's own work. OpenCode sends only changed or new content. Renaming a session does not replay its messages. The first scan uses message and part timestamps to initialize fingerprints for old cursors. Subsequent scans can detect edits within the same millisecond.
+- `digest.sh` is the scheduler: it exits immediately when there is no ready backlog (zero token cost); with a backlog it selects codex, then opencode, Kimi Code, and Claude Code. Codex uses `--ephemeral` and Claude uses `--no-session-persistence`; every worker's first prompt starts with `super-memory digest`. Parsers also recognize historical worker prompts, while OpenCode retains title detection. Codex and OpenCode exclude worker descendants. Filtering happens during discovery for both `pending` and `ingest`, including sessions with saved cursors.
+- Internal [Super-RSI](https://github.com/chaocai2001/super-rsi) review, repair, and dedicated learning sessions are excluded: a first actual task beginning with `super-rsi review` / `super-rsi learning`, or a shell-tool invocation of `super-rsi auto`, excludes the entire session. Separate and combined context messages are removed before locating the actual task; OpenCode recognizes both JSON strings and literal quotes around multiline worker prompts. Saved incremental cursors do not bypass filtering. Ordinary discussion, printed examples, tool output, and prefixes in later user messages do not trigger exclusion.
+- Command detection reads raw tool arguments before transcript clipping, including long inputs. OpenCode checks inline content, external parts, and both legacy and current SQLite records. Codex and OpenCode also exclude descendants at every level. `apply` rechecks old checkpoints against source logs and discovery results, preventing excluded sessions from writing wiki content or advancing their cursors. The local static parser needs no [Super-RSI](https://github.com/chaocai2001/super-rsi) installation or CLI invocation. For dynamic calls that cannot be recognized statically, begin the dedicated learning session's first actual task with `super-rsi learning`. Previously written wiki content is preserved.
+- Set `SM_DIGEST_WORKER=opencode` to select a preferred worker; supported values are `auto` (default), `codex`, `opencode`, `kimi`, and `claude`. Each harness is attempted at most three times per run, stopping immediately on success. After the third failure, the scheduler switches to another installed harness using its own CLI and model configuration. All errors follow the same retry rule; quota exhaustion is no longer detected separately. Log sources still include all detected harnesses. Set `OPENCODE_MODEL=provider/model` to select the OpenCode background model. Reinstalling preserves the launchd worker selection, `OPENCODE_BIN`, and `OPENCODE_MODEL`.
+- After the first and second failures of the same worker, the scheduler waits 5 minutes and 15 minutes respectively; after the third failure it switches immediately. Set `SM_DIGEST_RETRY_BACKOFF_SECONDS=300,900` to change these delays. The single-instance lock and session budget are shared across retries and fallback. Failure counts are not persisted, so the next run starts with the preferred worker again. Historical `digest-quota.json` files are ignored. Running `digest_<harness>.sh` directly bypasses the scheduler, retries, and cross-harness fallback.
+- macOS: `StartCalendarInterval` runs every 5 minutes and coalesces missed runs after sleep; `RunAtLoad=true` catches up after login/load. The default `SM_DIGEST_IDLE_SECONDS=600` defers active sessions without advancing their cursors
+- Linux: after user confirmation, configure these cron entries (replace `REPO_DIR` with the installation directory); `@reboot` catches up after shutdown, while the single-instance lock prevents overlap:
 
   ```cron
   */5 * * * * SM_DIGEST_IDLE_SECONDS=600 SM_DIGEST_MAX_SESSIONS=5 /bin/bash REPO_DIR/scripts/digest.sh >> "$HOME/.super-memory/digest.log" 2>&1
   @reboot SM_DIGEST_IDLE_SECONDS=600 SM_DIGEST_MAX_SESSIONS=5 /bin/bash REPO_DIR/scripts/digest.sh >> "$HOME/.super-memory/digest.log" 2>&1
   ```
 
-- 每轮消化量：launchd/cron 默认最多 5 个会话；手工执行默认最多 50 个，`--max-sessions N` 仅对本次运行生效。也可用 `SM_DIGEST_MAX_SESSIONS` 或 `SM_DIGEST_BATCHES`（默认 10 批 × 5 会话）调整
-- 互斥：定时和手工 `digest.sh` 共用 `~/.super-memory/digest.lock`；已有 worker 运行时，新触发直接退出
-- 日志：`~/.super-memory/digest.log`
-- codex CLI 定位顺序：`CODEX_BIN` 环境变量 → PATH → `/Applications/ChatGPT.app/Contents/Resources/codex`；Kimi CLI 定位顺序：`KIMI_BIN` 环境变量 → PATH → `${KIMI_CODE_HOME:-~/.kimi-code}/bin/kimi`；Claude CLI 定位顺序：`CLAUDE_BIN` 环境变量 → PATH → `~/.local/bin/claude`
-- opencode CLI 定位顺序：`OPENCODE_BIN` 环境变量 → PATH → `~/.opencode/bin/opencode`，支持定时任务的精简 PATH。
+- Work per round: launchd/cron defaults to at most 5 sessions; manual runs default to 50. `--max-sessions N` applies only to that run. You can also use `SM_DIGEST_MAX_SESSIONS` or `SM_DIGEST_BATCHES` (default 10 batches × 5 sessions)
+- Mutual exclusion: scheduled and manual `digest.sh` runs share `~/.super-memory/digest.lock`; a new trigger exits immediately when another worker is active
+- Logs: `~/.super-memory/digest.log`
+- codex CLI lookup order: `CODEX_BIN` env var → PATH → `/Applications/ChatGPT.app/Contents/Resources/codex`; Kimi CLI lookup order: `KIMI_BIN` env var → PATH → `${KIMI_CODE_HOME:-~/.kimi-code}/bin/kimi`; Claude CLI lookup order: `CLAUDE_BIN` env var → PATH → `~/.local/bin/claude`
+- opencode CLI lookup order: `OPENCODE_BIN` env var → PATH → `~/.opencode/bin/opencode`, including scheduled jobs with a minimal PATH.
 
-## 数据
+## Data
 
 ```
 ~/.super-memory/
-  wiki/pages/<slug>.md   # 实体/主题页：front-matter(标题/摘要/来源) + 分节正文 + [[互链]]
-  wiki/index.md          # 全局索引，由 front-matter 自动重建
-  wiki/log.md            # 会话时间线
-  state.json             # 增量游标（codex/Kimi Code/Claude Code=字节偏移，opencode=消息内容指纹和活动时间；删除后全量重扫）
-  digest.log             # 定时任务日志
-  digest.lock            # 定时/手工调度单实例锁（文件可长期存在，锁由进程持有）
+  wiki/pages/<slug>.md   # entity/topic pages: front-matter (title/summary/sources) + sectioned body + [[cross-links]]
+  wiki/index.md          # global index, auto-rebuilt from front-matter
+  wiki/log.md            # session timeline
+  state.json             # incremental cursors (codex/Kimi Code/Claude Code = byte offset, OpenCode = content fingerprints and activity time; delete to rescan everything)
+  digest.log             # scheduled-job log
+  digest.lock            # scheduler mutex (the file may persist; the lock is held by the process)
 ```
 
-所有记忆都是纯 markdown——可以直接编辑、git 管理、或用 Obsidian 打开。wiki 原则：一个事实只住一个页面；页面互链；只记长期知识；每条事实带来源标签 `(session <id>, <date>)` 可回溯。
+All memory is plain markdown — edit it directly, manage it with git, or open it in Obsidian. Wiki principles: one fact lives on exactly one page; pages cross-link; only long-term knowledge is recorded; every fact carries a source tag `(session <id>, <date>)` for traceability.
 
-## 卸载
+## Uninstall
 
 ```bash
-./uninstall.sh                        # 移除 launchd 任务、各 harness 的 skill/协议块与 codex 沙箱放行（保留记忆数据）
-./uninstall.sh --harness opencode     # 只移除 opencode 集成
-./uninstall.sh --harness=kimi         # 只移除 Kimi Code 集成
-./uninstall.sh --harness=claude       # 只移除 Claude Code 集成
-./uninstall.sh --purge                # 连同 ~/.super-memory 记忆数据与 .venv 一起删除
+./uninstall.sh                        # remove the launchd job, each harness's skill/protocol block, and the codex sandbox grant (memory data is kept)
+./uninstall.sh --harness opencode     # remove only the opencode integration
+./uninstall.sh --harness=kimi         # remove only the Kimi Code integration
+./uninstall.sh --harness=claude       # remove only the Claude Code integration
+./uninstall.sh --purge                # also delete the ~/.super-memory memory data and .venv
 ```
 
-## 故障排查
+## Troubleshooting
 
-| 现象 | 处理 |
+| Symptom | Fix |
 |---|---|
-| 更新记忆时报「权限审批服务持续返回 503」（codex） | 审批走了 `approvals_reviewer = "auto_review"` 但模型网关没有 codex-auto-review 通道。先重跑 `./install.sh`（自动把 `~/.super-memory` 并入 `writable_roots`，记忆写入即不再触发审批）；仍触发审批时在 `~/.codex/config.toml` 顶层设 `approvals_reviewer = "user"` 并完全重启 codex。重启后仍被强制 auto_review 说明被组织托管策略覆盖，需管理员调整 |
-| agent 没有自动召回 | 对它说「请按 super-memory skill 的协议工作」；确认对应全局指令文件（codex `~/.codex/AGENTS.md`、opencode `~/.config/opencode/AGENTS.md`、Kimi Code `${KIMI_CODE_HOME:-~/.kimi-code}/AGENTS.md`、Claude Code `${CLAUDE_CONFIG_DIR:-~/.claude}/CLAUDE.md`）含协议块；协议块陈旧时重跑 `./install.sh` 刷新 |
-| opencode 会话没被消化 | 新版 opencode 的会话存在 `~/.local/share/opencode/opencode.db`（sqlite），旧版才是 `storage/` JSON 目录；老版本 super-memory 只读 JSON 目录会扫不到新会话，更新本仓库代码即可。其他排查：确认安装时包含了 opencode harness（`./install.sh --harness opencode`）；用 `supermemory pending --source opencode` 直接看积压 |
-| Kimi Code 会话没被消化 | 确认安装时包含了 Kimi Code（`./install.sh --harness=kimi`）；用 `supermemory pending --source kimi` 查看积压。自定义数据目录时设置 `KIMI_CODE_HOME` 或传 `--kimi-home`；只解析主 Agent 的 `agents/main/wire.jsonl`，子 Agent 和消化 worker 会话会有意跳过 |
-| Claude Code 会话没被消化 | 确认安装时包含了 Claude Code（`./install.sh --harness=claude`）；用 `supermemory pending --source claude` 查看积压。自定义数据目录时设置 `CLAUDE_CONFIG_DIR` 或传 `--claude-home`；只解析 `projects/*/*.jsonl` 中的主 Agent 内容，sidechain 与消化 worker 会话会有意跳过 |
-| Claude Code 更新记忆时报 401「API Key invalid or expired」 | 通常是误调用了 `supermemory ingest`：它使用独立的 OpenAI 兼容 API 凭证，不复用 Claude Code 的 OAuth 或 `apiKeyHelper`。交互会话应只走 Skill 协议二的 `pending → ops → apply`，不要调用 `ingest`，无需额外 API key；若确需使用 `ingest`，则更新 `SUPER_MEMORY_BASE_URL/API_KEY/MODEL` |
-| 定时任务没跑 | `launchctl print gui/$(id -u)/com.supermemory.digest` 看 last exit code；查 `~/.super-memory/digest.log` |
-| 仓库移动了位置 | 重跑 `./install.sh`（幂等，会刷新所有绝对路径） |
-| 想重建全部记忆 | 删除 `~/.super-memory/state.json`（重扫历史）或整个 `~/.super-memory/`（连 wiki 一起重来） |
+| "Permission approval service keeps returning 503" when updating memory (codex) | Approvals went through `approvals_reviewer = "auto_review"` but the model gateway has no codex-auto-review channel. First re-run `./install.sh` (it merges `~/.super-memory` into `writable_roots`, after which memory writes no longer trigger approvals); if approvals still trigger, set `approvals_reviewer = "user"` at the top level of `~/.codex/config.toml` and fully restart codex. If auto_review is still forced after restart, an organization managed policy is overriding it — ask your admin |
+| The agent doesn't recall automatically | Tell it "请按 super-memory skill 的协议工作" (work per the super-memory skill protocol); check that the corresponding global instruction file (codex `~/.codex/AGENTS.md`, opencode `~/.config/opencode/AGENTS.md`, Kimi Code `${KIMI_CODE_HOME:-~/.kimi-code}/AGENTS.md`, Claude Code `${CLAUDE_CONFIG_DIR:-~/.claude}/CLAUDE.md`) contains the protocol block; re-run `./install.sh` to refresh a stale block |
+| opencode sessions not being digested | Newer opencode stores sessions in `~/.local/share/opencode/opencode.db` (sqlite); only older versions use the `storage/` JSON directory. Old super-memory builds only read the JSON directory and miss new sessions — update this repo. Also: confirm the opencode harness was included at install time (`./install.sh --harness opencode`); inspect the backlog directly with `supermemory pending --source opencode` |
+| Kimi Code sessions not being digested | Confirm Kimi Code was included at install time (`./install.sh --harness=kimi`); inspect the backlog with `supermemory pending --source kimi`. For a custom data root, set `KIMI_CODE_HOME` or pass `--kimi-home`. Only the main Agent's `agents/main/wire.jsonl` is parsed; sub-Agent and digest-worker sessions are deliberately skipped |
+| Claude Code sessions not being digested | Confirm Claude Code was included at install time (`./install.sh --harness=claude`); inspect the backlog with `supermemory pending --source claude`. For a custom data root, set `CLAUDE_CONFIG_DIR` or pass `--claude-home`. Only main-Agent records in `projects/*/*.jsonl` are parsed; sidechains and digest-worker sessions are deliberately skipped |
+| 401 "API Key invalid or expired" when updating memory in Claude Code | Usually caused by calling `supermemory ingest` by mistake: it uses separate OpenAI-compatible API credentials and does not reuse Claude Code's OAuth or `apiKeyHelper`. Interactive sessions should only use the Skill protocol's `pending → ops → apply` path, not `ingest`; no extra API key is needed. If you intentionally use `ingest`, update `SUPER_MEMORY_BASE_URL/API_KEY/MODEL` |
+| The scheduled job didn't run | `launchctl print gui/$(id -u)/com.supermemory.digest` for the last exit code; check `~/.super-memory/digest.log` |
+| The repo moved | Re-run `./install.sh` (idempotent; refreshes all absolute paths) |
+| Want to rebuild all memory | Delete `~/.super-memory/state.json` (rescan history) or the whole `~/.super-memory/` (start over including the wiki) |
 
-## 仓库结构
+## Repository layout
 
 ```
-src/super_memory/      # CLI 实现（标准库，零依赖）
-  parser_codex.py      #   codex：jsonl → 浓缩转录（字节偏移游标）
-  parser_opencode.py   #   opencode：opencode.db sqlite（旧版 JSON 目录回落）→ 浓缩转录（消息内容指纹和活动时间）
-  parser_kimi.py       #   Kimi Code：主 Agent wire.jsonl → 浓缩转录（字节偏移游标）
-  parser_claude.py     #   Claude Code：项目 jsonl → 浓缩转录（字节偏移游标）
-  state.py             #   增量游标
-  wiki.py              #   页面/index/log 落盘
-  search.py            #   关键词检索与记忆块渲染
-  distill.py           #   OpenAI 兼容 API 蒸馏（ingest 备选路径；LLM 配置 env → codex/opencode/Kimi Code 配置回落）
+src/super_memory/      # CLI implementation (standard library, zero dependencies)
+  parser_codex.py      #   codex: jsonl → condensed transcript (byte-offset cursor)
+  parser_opencode.py   #   opencode: opencode.db sqlite (legacy JSON directory fallback) → condensed transcript (content fingerprints and activity time)
+  parser_kimi.py       #   Kimi Code: main-Agent wire.jsonl → condensed transcript (byte-offset cursor)
+  parser_claude.py     #   Claude Code: project jsonl → condensed transcript (byte-offset cursor)
+  state.py             #   incremental cursors
+  wiki.py              #   page/index/log persistence
+  search.py            #   keyword search and memory-block rendering
+  distill.py           #   OpenAI-compatible API distillation (alternative ingest path; LLM config falls back env → codex/opencode/Kimi Code config)
   cli.py               #   pending/apply/inject/search/status/ingest
-codex/                 # codex harness 模板
-  SKILL.md             #   codex skill（安装时渲染绝对路径）
-  AGENTS.snippet.md    #   codex AGENTS.md 协议块模板
-opencode/              # opencode harness 模板（与 codex 侧相互独立，各自演化）
+codex/                 # codex harness templates
+  SKILL.md             #   codex skill (absolute paths rendered at install time)
+  AGENTS.snippet.md    #   codex AGENTS.md protocol-block template
+opencode/              # opencode harness templates (independent from the codex side; they evolve separately)
   SKILL.md
   AGENTS.snippet.md
-kimi/                  # Kimi Code harness 模板
+kimi/                  # Kimi Code harness templates
   SKILL.md
   AGENTS.snippet.md
-claude/                # Claude Code harness 模板
+claude/                # Claude Code harness templates
   SKILL.md
   CLAUDE.snippet.md
 scripts/
-  digest.sh            # 定时消化调度器（launchd 入口）
-  digest_codex.sh      # codex 消化 worker
-  digest_opencode.sh   # opencode 消化 worker
-  digest_kimi.sh       # Kimi Code 消化 worker
-  digest_claude.sh     # Claude Code 消化 worker
-  codex_config.py      # config.toml 沙箱放行幂等合并（install/uninstall 共用）
-  com.supermemory.digest.plist  # launchd 模板
+  digest.sh            # scheduled-digestion dispatcher (launchd entry point)
+  digest_codex.sh      # codex digestion worker
+  digest_opencode.sh   # opencode digestion worker
+  digest_kimi.sh       # Kimi Code digestion worker
+  digest_claude.sh     # Claude Code digestion worker
+  codex_config.py      # idempotent config.toml sandbox-grant merge (shared by install/uninstall)
+  com.supermemory.digest.plist  # launchd template
 install.sh / uninstall.sh   # --harness codex|opencode|kimi|claude|all
 ```
 
-## 设计边界（有意不做）
+## Design boundaries (deliberately not done)
 
-- 无向量数据库/embedding——关键词检索（支持一次传多个改写查询，由 LLM 调用方做语义桥接）在页面量级内足够，`search.py` 留作扩展点
-- harness 适配隔离——每个 harness 独立成 `parser_<harness>.py` + `<harness>/` 模板 + `digest_<harness>.sh`，互不引用；新增 harness 照此加文件即可
-- 无 Web UI——wiki 就是 markdown
+- No vector database / embeddings — keyword search (with multiple rephrased queries per call, the LLM caller bridging semantics) is enough at page scale; `search.py` is the extension point
+- Harness adapter isolation — each harness is its own `parser_<harness>.py` + `<harness>/` templates + `digest_<harness>.sh`, with no cross-references; add the same set of files for a new harness
+- No Web UI — the wiki is markdown
 
 ## License
 
