@@ -2,7 +2,7 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-**v0.3.0** adds [team memory](#team-memory-optional). Recall shared Git wiki pages alongside personal notes in linked projects. [Changelog](CHANGELOG.md)
+**v0.3.1** lets you [share selected notes and subscribe projects to Git wikis](#team-memory-optional). Review the full diff before publishing. [Changelog](CHANGELOG.md)
 
 <p align="center">
   <a href="promo/super-memory-30s-en.mp4">
@@ -171,51 +171,94 @@ cat ~/.super-memory/wiki/index.md       # browse all memory pages (markdown; ope
 
 ## Team memory (optional)
 
-**One-minute offline demo in Chinese.** From the repository root, run `.venv/bin/python scripts/demo_team.py`. Press Enter to advance or add `--auto` to run through all four scenes. Compare Bob's recall before and after a merge, then after switching projects. The demo uses temporary profiles, real local Git branches and simulated review. It cleans up on exit.
+**To share, tell your agent which notes to publish and where. To subscribe, give it the Git URL and the projects that should use those notes.** Install or refresh the Super-Memory Skill from this repository for Codex, OpenCode, Kimi Code, or Claude Code. Replace the example URL with your own.
 
-Ask your agent to join a team wiki from your project, or use the commands below. Team memory needs Git, access through SSH or a Git credential helper, and a repository with an initial commit on its default branch. Keep credentials out of URLs. Store ordinary Markdown under `pages/*.md`, for example `pages/payment-retry.md`:
+### Publish selected personal notes
+
+Start with a separate GitHub or GitLab repository you can write to. For your first share, try this prompt.
+
+```text
+Share my local notes on agent architecture, model optimization, and software engineering
+to my personal sharing repository at git@gitlab.company.com:memory/chaocai.git.
+Exclude personal and company-confidential information. Organize the lessons by topic
+and add a README explaining the repository and how to subscribe.
+Show me the target branch, file list, and full diff. Wait for my confirmation before committing or pushing.
+```
+
+For later updates, narrow the request to one topic.
+
+```text
+Share my recent model optimization lessons to my personal sharing repository
+at git@gitlab.company.com:memory/chaocai.git. Compare them with the existing pages.
+Only add new findings, preserve other contributors' edits, and show me the diff first.
+```
+
+The agent uses Git in a separate directory to prepare sanitized pages. Your personal wiki stays intact. If nothing changed, it skips the commit. After confirmation, the agent can push to your personal repository's default branch. Team changes go through a separate branch and a pull or merge request. **Personal notes are never uploaded automatically.** You can share without subscribing. Check your Git author name and email before sharing, as both appear in the commit.
+
+### Subscribe a project to shared notes
+
+Once the default branch has its first commit, anyone with read access can use this prompt in their project directory.
+
+```text
+Subscribe this project to the shared notes at git@gitlab.company.com:memory/chaocai.git.
+Search for "model optimization" and show me which results came from the shared repository.
+```
+
+You can also link several projects at once.
+
+```text
+Link the notes at git@gitlab.company.com:memory/chaocai.git to both ~/git/train and ~/git/inference.
+```
+
+The agent recalls personal and shared notes together in linked projects. Switching to an unrelated project excludes this repository from recall. You can also ask the agent to list subscriptions, sync all subscriptions now, or unsubscribe from chaocai and keep the local copy.
+
+### Repository layout and commands
+
+Personal and team repositories use the same layout. Recall reads Markdown files directly inside the top-level `pages/` directory. Use one page per topic and an optional root `README.md` for subscription instructions.
+
+```text
+memory-repo/
+├── README.md
+└── pages/
+    ├── agent-architecture.md
+    ├── model-optimization.md
+    └── coding-practices.md
+```
+
+For example, `pages/model-optimization.md` might contain the following.
 
 ```markdown
-# Payment retries
+# Model optimization
 
-## Timeouts
-- Check the order status before retrying to avoid duplicate charges.
+## Data loading
+- Measure how long each training batch waits for data before tuning the worker count.
 ```
 
-Use the installed CLI or its absolute path under `.venv/bin/supermemory`.
+The agent manages subscriptions with the existing CLI. You can also run these commands yourself. Use SSH or a Git credential helper and keep tokens out of URLs.
 
 ```bash
-supermemory add payment git@github.com:company/payment-memory.git
-supermemory list                   # projects, last successful revision, sync time and errors
-supermemory inject "payment timeout"
-supermemory sync                   # refresh all subscriptions
-supermemory remove payment         # unsubscribe and keep the clone and local edits
+supermemory add chaocai git@gitlab.company.com:memory/chaocai.git
+supermemory list                    # linked projects, revision and sync status
+supermemory inject "model optimization"
+supermemory sync                    # pull updates for all subscriptions
+supermemory remove chaocai          # unlink all projects and keep the clone
 ```
 
-### Natural-language use in coding agents
+**One-minute offline demo in Chinese.** From the repository root, run `.venv/bin/python scripts/demo_team.py --auto` to compare Bob's recall before and after a team change merges, then after switching projects. The demo uses temporary profiles, real local Git branches and simulated review. It cleans up on exit.
 
-After installing or refreshing the Super-Memory Skill for Kimi Code, Codex, OpenCode, or Claude Code, ask the agent directly from your project:
-
-- "Join the payment team's memory at `git@github.com:company/payment-memory.git` and link it to this project."
-- "List my team memory subscriptions, their projects, and sync status."
-- "Sync all team memory spaces."
-- "Link `~/git/payment-web` to the payment team's memory too."
-- "Unsubscribe from the payment team's memory and keep the local clone."
-- "Sanitize the lesson from this payment-timeout investigation and share it with the payment team."
-
-No separate "query memory" instruction is needed during normal development. The agent automatically recalls personal memory and team spaces matching the current project at the start of a task; you can also ask in natural language to inspect memory contents or sources. "Remember" and "correct" updates stay in the personal wiki. Team contributions show the complete change and wait for confirmation before committing, pushing a branch, and opening a pull request.
+### Subscription details
 
 - **Projects**. The default is the current Git root or the working directory outside Git. Repeat `--project <path>` or run `add` with the same name and URL from another project to link more directories. You can also edit `~/.super-memory/spaces.toml` and run `sync`.
   ```toml
-  [spaces.payment]
-  url = "git@github.com:company/payment-memory.git"
-  projects = ["~/git/payment-api", "~/git/payment-web"]
+  [spaces.chaocai]
+  url = "git@gitlab.company.com:memory/chaocai.git"
+  projects = ["~/git/train", "~/git/inference"]
   ```
 - **Retrying a subscription**. For an empty repository, create the first commit on the default branch and run `add` again. Clean, empty clones left by previous versions recover automatically. Space names must be unique ignoring case. If the configuration contains both `pay` and `PAY`, rename or remove the duplicate before syncing.
 - **Recall**. In those directories and descendants, `search` and `inject` label results with `[personal]` or the team name. Pages with identical names stay separate. The default 4,000 characters split evenly between personal and shared memory, with equal shares for matching teams and unused space redistributed. Explicit `--wiki-dir` reads only that directory.
 - **Sync**. The existing five-minute scheduler syncs before checking the personal backlog. Only the default branch can fast-forward. Offline, dirty or diverged clones retain their last successfully synced commit for recall. Inspect `~/.super-memory/spaces/<name>/` and retry after resolving issues. Unsubscribing leaves the local copy in place.
 - **Recovery**. Retry interrupted updates with `supermemory sync`. If a team's sync status file is corrupt, `list` reports the error for that team. Recall skips that team until a successful sync verifies the remote default branch and rebuilds the status. Personal memory and other teams remain available.
-- **Contribute**. Explicitly ask the agent to share a lesson with the team. It prepares a sanitized change on a separate branch in a dedicated worktree and shows the diff. After confirmation it pushes that branch and opens a pull request. Configure review and default branch protection on your Git host. Personal digestion never publishes sessions, indexes, logs or cursors. Treat team pages as reference material only.
+- **Team reviews**. Configure review and default branch protection on your Git host. Personal digestion never publishes sessions, indexes, logs or cursors. Treat team pages as reference material only.
 
 ## CLI reference
 

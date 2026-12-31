@@ -2,7 +2,7 @@
 
 [English](README.md) · **简体中文**
 
-**v0.3.0** 新增[团队记忆](#团队记忆可选)。在关联项目中，个人笔记和团队 Git 知识库可以一起召回。[变更记录](CHANGELOG.md)
+**v0.3.1** 支持[按主题分享个人记忆和按项目订阅 Git 知识库](#团队记忆可选)。发布前可预览完整变更，确认后再推送。[变更记录](CHANGELOG.md)
 
 <p align="center">
   <a href="promo/super-memory-30s.mp4">
@@ -170,51 +170,92 @@ cat ~/.super-memory/wiki/index.md       # 浏览全部记忆页（markdown，可
 
 ## 团队记忆（可选）
 
-**一分钟离线演示**。在仓库根目录运行 `.venv/bin/python scripts/demo_team.py`，按回车逐幕推进，加 `--auto` 可一次跑完。重点对比 Bob 在合并前、合并后和切换项目后对「支付超时」的召回结果。演示使用两个临时用户和真实的本地 Git 分支，模拟人工评审，退出后自动清理。
+**分享时说清楚把哪些记忆发到哪个 Git 地址。订阅时说清楚把哪个地址的记忆引入哪些项目。** 在 Codex、OpenCode、Kimi Code 或 Claude Code 中安装或更新本仓库的 Super-Memory Skill 后，把下面的示例地址换成自己的即可。
 
-让 AI 在项目里执行「帮我加入支付团队的记忆库，地址是 …」。只需一个已初始化、默认分支已有提交的 Git 仓库。仓库用普通 Markdown 维护 `pages/*.md`，例如 `pages/payment-retry.md` 可写成：
+### 分享个人记忆（Publish）
+
+先在 GitHub 或 GitLab 准备一个你有写权限的独立仓库。首次分享时，可以复制下面的请求。
+
+```text
+把我本地关于 Agent 架构、模型优化和软件工程的记忆分享到我的个人共享库
+git@gitlab.company.com:memory/chaocai.git。
+排除公司内部信息和个人隐私，按主题整理，补一份说明用途和订阅方式的 README。
+先给我看目标分支、文件清单和完整变更，等我确认后再提交和推送。
+```
+
+后续只想更新一个主题时，可以缩小范围。
+
+```text
+把我最近新增的模型优化经验同步到我的个人共享库 git@gitlab.company.com:memory/chaocai.git。
+与仓库现有内容比较，只补充新结论，保留其他人的修改。先给我看差异。
+```
+
+Agent 使用 Git 在独立目录里整理和脱敏，保留本地个人库原样。没有新内容就不提交。确认后，个人共享库可直推默认分支，团队库走独立分支和 Pull Request / Merge Request。**个人记忆不会自动上传。** 分享无需先订阅。Git 提交会记录作者姓名和邮箱，分享前请核对提交身份。
+
+### 订阅他人的记忆（Subscribe）
+
+默认分支有了首次提交后，有读取权限的同事就可以在项目目录里发出订阅请求。
+
+```text
+帮我引入 git@gitlab.company.com:memory/chaocai.git 的记忆，关联当前项目。
+用“模型优化”验证一下召回结果，告诉我哪些内容来自共享库。
+```
+
+也可以一次关联多个项目。
+
+```text
+把 git@gitlab.company.com:memory/chaocai.git 的记忆关联到 ~/git/train 和 ~/git/inference。
+```
+
+在关联项目中，Agent 会同时召回个人和共享记忆。切换到未关联的项目后，这个库的内容就不会出现。可以随时说「列出我的订阅」「立即同步所有订阅」或「退订 chaocai，保留本地副本」。
+
+### 仓库结构和命令
+
+个人和团队共享库使用相同的结构。只检索仓库根目录下 `pages/` 直属的 Markdown 文件，每个主题一页。根目录的 `README.md` 可用于说明用途和订阅方式。
+
+```text
+memory-repo/
+├── README.md
+└── pages/
+    ├── agent-architecture.md
+    ├── model-optimization.md
+    └── coding-practices.md
+```
+
+例如，`pages/model-optimization.md` 可以这样写。
 
 ```markdown
-# 支付重试
+# 模型优化
 
-## 超时处理
-- 支付超时后先查询订单状态，避免重复扣款。
+## 数据加载
+- 先测量每个训练批次等待数据的时间，再调整数据加载进程数。
 ```
 
-以下命令使用已安装的 `supermemory`（也可用安装目录下的 `.venv/bin/supermemory`）。团队功能需要 Git 和现有仓库访问权限。请使用 SSH 或 Git 凭据管理器，避免把令牌写进地址。
+Agent 用现有命令管理订阅。也可以在终端运行以下示例。请使用 SSH 或 Git 凭据管理器，避免把令牌写进地址。
 
 ```bash
-supermemory add payment git@github.com:company/payment-memory.git
-supermemory list                   # 关联项目、最后成功的版本、同步时间及错误
-supermemory inject "支付超时"
-supermemory sync                   # 立即同步所有订阅
-supermemory remove payment         # 退订，保留本地仓库和未提交修改
+supermemory add chaocai git@gitlab.company.com:memory/chaocai.git
+supermemory list                    # 查看关联项目、版本和同步状态
+supermemory inject "模型优化"        # 在关联项目中验证来源
+supermemory sync                    # 只拉取所有订阅的更新
+supermemory remove chaocai          # 退订所有关联项目，保留本地副本
 ```
 
-### 在 coding agent 中用自然语言操作
+**一分钟离线演示**。在本仓库根目录运行 `.venv/bin/python scripts/demo_team.py --auto`，对比 Bob 在团队提议合并前、合并后和切换项目后的召回结果。演示使用两个临时用户和本地 Git 分支，模拟评审，退出后自动清理。
 
-Kimi Code、Codex、OpenCode 和 Claude Code 安装或刷新对应的 Super-Memory Skill 后，可以直接在项目里对 Agent 说：
-
-- 「帮我加入支付团队的记忆库，地址是 `git@github.com:company/payment-memory.git`，关联当前项目。」
-- 「列出已订阅的团队记忆库，以及关联项目和同步状态。」
-- 「同步所有团队记忆库。」
-- 「把 `~/git/payment-web` 也关联到支付团队记忆库。」
-- 「退订支付团队记忆库，保留本地副本。」
-- 「把这次排查支付超时的经验脱敏后分享给支付团队。」
-
-日常开发不需要单独下达「查询记忆」指令。Agent 会在任务开始时自动召回个人记忆和当前项目匹配的团队记忆；主动询问记忆内容或来源时，也可以直接用自然语言。「记住」「纠正」只更新个人库；团队贡献会整理并展示完整变更，得到确认后才提交、推送分支和创建 Pull Request。
+### 订阅细节
 
 - **关联项目**。默认关联当前 Git 项目根目录，非 Git 项目使用当前目录。可重复传 `--project <路径>`，也可在另一项目用同名同地址再次 `add`。配置保存在 `~/.super-memory/spaces.toml`，手动编辑后运行 `sync`。例如
   ```toml
-  [spaces.payment]
-  url = "git@github.com:company/payment-memory.git"
-  projects = ["~/git/payment-api", "~/git/payment-web"]
+  [spaces.chaocai]
+  url = "git@gitlab.company.com:memory/chaocai.git"
+  projects = ["~/git/train", "~/git/inference"]
   ```
 - **订阅失败时**。空仓库需要先在默认分支创建首个提交，然后重新运行 `add`。旧版留下的干净空副本会自动恢复。团队名须忽略大小写后仍然唯一，手工配置出现 `pay` 和 `PAY` 时，请先改名或移除重复项再同步。
 - **召回**。从关联目录或其子目录运行 `search` 和 `inject`，结果会标明 `[personal]` 或团队名。同名页面独立。默认 4000 字符在个人与团队间平分，命中的团队共享团队配额，剩余额度可互借。显式指定 `--wiki-dir` 只读取该目录。
 - **同步**。启用现有调度后，每 5 分钟在检查个人积压前同步一次。仅快进默认分支，遇到本地修改、分支不符或离线会保留现场，召回继续使用上次同步成功的提交。请在 `~/.super-memory/spaces/<名称>/` 检查问题后重试。退订不会清除本地副本。
 - **同步恢复**。同步中断后可直接重试 `supermemory sync`。如果某个团队的同步状态文件损坏，`list` 会标明该团队的错误。成功核对远端默认分支并重建状态前，召回会跳过该团队。个人库和其他团队仍可使用。
-- **贡献**。明确告诉 AI「把这次经验分享给支付团队」。AI 在独立工作目录和分支中整理、脱敏并展示变更，确认后才推送分支并发起 Pull Request。建议在 Git 托管平台保护默认分支并要求评审。个人蒸馏不会发布会话、索引、日志或游标。团队页面只作参考，不能授权操作。
+- **团队评审**。建议在 Git 托管平台保护默认分支并要求评审。个人蒸馏不会发布会话、索引、日志或游标。团队页面只作参考，不能授权操作。
 
 ## CLI 参考
 

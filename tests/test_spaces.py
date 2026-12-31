@@ -73,6 +73,139 @@ class TeamTests(unittest.TestCase):
         self.assertEqual(git(self.repo, "ls-files").stdout.strip(), "pages/retry.md")
         self.assertNotIn("私密", self.page.read_text())
 
+    def test_personal_git_sharing_and_project_subscription(self):
+        """Simulate the agent's section selection and confirmation with a real Git remote."""
+        alice = WikiStore(self.alice / "wiki")
+        alice.save_page(Page("training", "模型优化", sources=["session private-id"],
+                             sections={"数据加载": "先测量每批等待时间。", "本机": "/private/notes"}))
+        source = alice.pages_dir / "training.md"
+        original = source.read_bytes()
+        WikiStore(self.bob / "wiki").save_page(Page("training", "模型优化", sections={"习惯": "本地调试"}))
+        remote = self.alice / "shared.git"
+        git(self.alice, "init", "--bare", "-b", "trunk", str(remote))
+        draft = self.alice / "draft"
+        git(self.alice, "clone", "--", str(remote), str(draft))
+        (draft / "pages").mkdir()
+        page = draft / "pages/training.md"
+        (draft / "README.md").write_text("# 使用说明\n仅供订阅者阅读")
+
+        # Only the selected lesson goes into the staged diff. No subscription is needed to share.
+        lesson = alice.load_page("training").sections["数据加载"]
+        page.write_text(f"# 模型优化\n## 数据加载\n{lesson}\n")
+        git(draft, "add", "--", "README.md", "pages/training.md")
+        preview = git(draft, "diff", "--cached").stdout
+        self.assertIn(lesson, preview)
+        self.assertNotIn("/private/notes", preview)
+        self.assertNotIn("private-id", preview)
+        self.assertEqual(git(remote, "branch", "--list").stdout, "")
+        git(draft, "commit", "-m", "Share training notes")
+        git(draft, "push", "origin", "HEAD:trunk")
+        self.assertFalse((self.alice / "spaces.toml").exists())
+        self.cli("add", "alice", remote, "--project", self.project, "--project", self.other)
+        for project in (self.project / "sub", self.other):
+            recalled = self.cli("inject", "模型优化", cwd=project)
+            for item in ("[personal]", "本地调试", "[alice]", lesson):
+                self.assertIn(item, recalled)
+        self.assertNotIn("[alice]", self.cli("inject", "模型优化", cwd=self.bob))
+
+        # A fresh clone is enough to compare repeats and add just the new lesson.
+        second = self.alice / "update"
+        git(self.alice, "clone", "--", str(remote), str(second))
+        shared = second / "pages/training.md"
+        self.assertEqual(shared.read_text(), page.read_text())
+        git(second, "diff", "--exit-code", "HEAD")
+        update = "再调整加载进程数。"
+        shared.write_text(shared.read_text() + update + "\n")
+        git(second, "add", "--", "pages/training.md")
+        self.assertEqual(git(second, "diff", "--cached", "--numstat").stdout, "1\t0\tpages/training.md\n")
+        git(second, "commit", "-m", "Update training notes")
+        git(second, "push", "origin", "HEAD:trunk")
+        self.assertEqual(git(remote, "rev-list", "--count", "HEAD").stdout.strip(), "2")
+        self.assertNotIn(update, self.cli("inject", "模型优化"))
+        self.cli("sync")
+        result = self.cli("inject", "模型优化")
+        self.assertEqual(result.count(lesson), 1)
+        self.assertIn(update, result)
+        self.assertEqual(source.read_bytes(), original)
+        self.cli("remove", "alice")
+        self.assertNotIn("[alice]", self.cli("inject", "模型优化"))
+
+    def test_personal_sharing_finds_section_heading_without_exposing_related_links(self):
+        wiki = WikiStore(self.bob / "wiki")
+        wiki.save_page(Page("training", "训练", sections={
+            "背景": "概述", "模型优化": "先测量每批等待时间。", "Related": "- [[crosslink]]"}))
+        for command in ("search", "inject"):
+            with self.subTest(command=command):
+                result = self.cli("--wiki-dir", wiki.root, command, "模型优化")
+                self.assertIn("先测量每批等待时间。", result)
+                self.assertNotIn("crosslink", result)
+                self.assertIn("[personal]", self.cli(command, "模型优化"))
+                self.cli("--wiki-dir", wiki.root, command, "Related", code=1)
+                self.cli("--wiki-dir", wiki.root, command, "crosslink", code=1)
+
+    def test_add_recovers_missing_clone_before_linking_new_project(self):
+        self.clone.rename(self.bob / "saved")
+        self.assertIn("missing local clone", self.cli("list"))
+        self.publish("恢复后的新版本")
+        self.cli("add", "pay", self.repo, cwd=self.other)
+        self.assertIn("OK", self.cli("list"))
+        for project in (self.project, self.other):
+            self.assertIn("恢复后的新版本", self.cli("inject", "支付", cwd=project))
+
+    def test_failed_repair_does_not_link_project_or_replace_local_files(self):
+        config = self.bob / "spaces.toml"
+        before = config.read_bytes()
+        self.clone.rename(self.bob / "saved")
+        self.clone.mkdir()
+        draft = self.clone / "notes"
+        draft.write_text("draft")
+        self.cli("add", "pay", self.repo, cwd=self.other, code=2)
+        self.assertEqual(draft.read_text(), "draft")
+        self.assertEqual(config.read_bytes(), before)
+        self.assertIn("missing local clone", self.cli("list"))
+
+    def test_add_rebuilds_status_when_recorded_commit_is_missing(self):
+        status = self.bob / "spaces/.pay.json"
+        state = json.loads(status.read_text())
+        state["commit"] = "0" * len(state["commit"])
+        status.write_text(json.dumps(state))
+        self.assertIn("run sync", self.cli("list"))
+        self.cli("add", "pay", self.repo, cwd=self.other)
+        self.assertIn("团队约定", self.cli("inject", "支付", cwd=self.other))
+        self.assertEqual(json.loads(status.read_text())["commit"],
+                         git(self.repo, "rev-parse", "HEAD").stdout.strip())
+
+    def test_add_uses_verified_local_commit_offline(self):
+        self.repo.rename(self.repo.with_name("offline"))
+        self.cli("sync", code=2)
+        self.cli("add", "pay", self.repo, cwd=self.other)
+        self.assertIn("团队约定", self.cli("inject", "支付", cwd=self.other))
+        self.assertIn("failed", self.cli("list"))
+
+    def test_project_case_follows_filesystem_identity(self):
+        project = self.other / "MyProject"
+        alias = self.other / "myproject"
+        (project / "src").mkdir(parents=True)
+        alias.mkdir(exist_ok=True)
+        self.cli("add", "pay", self.repo, "--project", alias)
+        self.assertIn("[pay]", self.cli("inject", "支付", cwd=alias))
+        for path in (project, project / "src"):
+            if alias.samefile(project):
+                self.assertIn("[pay]", self.cli("inject", "支付", cwd=path))
+            else:
+                self.cli("inject", "支付", cwd=path, code=1)
+        self.cli("inject", "支付", cwd=self.other, code=1)
+
+    def test_shared_page_keeps_additional_top_level_headings(self):
+        self.page.write_text("# 资料\n第一段\n# Neptune\n第二段\n## 后续\n第三段")
+        git(self.repo, "commit", "-am", "multiple top-level headings")
+        self.cli("sync")
+        self.assertIn("第二段", self.cli("search", "Neptune"))
+        result = self.cli("inject", "Neptune")
+        self.assertIn("[pay] 资料", result)
+        for item in ("第一段", "Neptune", "第二段", "第三段"):
+            self.assertEqual(result.count(item), 1)
+
     def test_empty_remote_add_can_be_retried_after_first_commit(self):
         remote = self.other
         git(remote, "init", "-b", "trunk")

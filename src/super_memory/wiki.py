@@ -91,14 +91,19 @@ def parse_page(slug: str, text: str, *, include_intro: bool = False) -> Page:
             page.sections[current_heading] = "\n".join(filter(None, (existing, body_text)))
 
     for line in body.splitlines():
-        m = re.match(r"^## (.+)$", line)
-        if m:
+        # Shared Markdown can use additional H1s to introduce sections.
+        heading = line[3:].strip() if line.startswith("## ") else ""
+        if include_intro and line.startswith("# ") and page.title:
+            title = line[2:].strip()
+            if title != page.title:
+                heading = title
+        if heading:
             flush()
-            current_heading = m.group(1).strip()
+            current_heading = heading
             buf = []
         elif current_heading is not None:
             buf.append(line)
-        elif re.match(r"^# ", line):
+        elif line.startswith("# "):
             if not page.title:
                 page.title = line[2:].strip()
         elif include_intro:

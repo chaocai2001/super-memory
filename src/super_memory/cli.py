@@ -513,7 +513,7 @@ def cmd_spaces(args) -> int:
                 print("no subscriptions")
             for space in subscriptions.values():
                 try:
-                    status = space.status()
+                    status = space.local_status()
                 except OSError as e:
                     status = {"error": str(e)}
                 result = status.get("error", "OK" if status.get("commit") else "pending")
@@ -537,7 +537,7 @@ def _recall(args, limit: int) -> dict[str, list[Hit]]:
     for space in subscriptions.values():
         try:
             if space.matches(Path.cwd().resolve()):
-                groups[space.name] = search(space, args.query, limit, headings=True)
+                groups[space.name] = search(space, args.query, limit)
         except (spaces.SpaceError, OSError, ValueError, RuntimeError) as e:
             print(f"warning: skipping {space.name}: {e}", file=sys.stderr)
     return groups

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 from .wiki import RELATED_HEADING, Page, WikiStore
@@ -84,9 +84,13 @@ class PageSource(Protocol):
     def list_pages(self) -> list[Page]: ...
 
 
-def search(store: PageSource, query: str | list[str], limit: int = 5, *, headings: bool = False) -> list[Hit]:
+def search(store: PageSource, query: str | list[str], limit: int = 5, *, headings: bool = True) -> list[Hit]:
     queries = [query] if isinstance(query, str) else list(query)
     pages = store.list_pages()
+    if isinstance(store, WikiStore):
+        # Personal Related sections are generated links, not searchable notes.
+        pages = [replace(p, sections={k: v for k, v in p.sections.items() if k != RELATED_HEADING})
+                 if RELATED_HEADING in p.sections else p for p in pages]
     best: dict[str, tuple[Page, float, list[str], tuple[str, ...]]] = {}
     for q in queries:
         q_tokens = tokenize(q)
