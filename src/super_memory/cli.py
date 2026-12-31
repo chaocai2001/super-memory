@@ -1,4 +1,4 @@
-"""CLI entry point: supermemory ingest / pending / apply / search / inject / status."""
+"""Command-line interface for personal and shared memory."""
 
 from __future__ import annotations
 
@@ -11,9 +11,9 @@ import time
 from datetime import date as date_type
 from pathlib import Path
 
-from . import parser_claude, parser_codex, parser_kimi, parser_opencode
+from . import parser_claude, parser_codex, parser_kimi, parser_opencode, spaces
 from .distill import DistillError, distill, load_config, validate_ops
-from .search import build_injection, search
+from .search import Hit, render_hits, render_spaces, search
 from .state import DEFAULT_STATE_DIR, State, StateError
 from .session_filter import is_rsi_checkpoint
 from .wiki import DEFAULT_WIKI_DIR, WikiStore, short_session_id
@@ -495,21 +495,73 @@ def cmd_apply(args) -> int:
     return 2 if failed else 0
 
 
+def cmd_spaces(args) -> int:
+    root = Path(args.state_dir).resolve()
+    try:
+        if args.command == "add":
+            projects = [str(Path(p).expanduser().resolve()) for p in args.project or [spaces.project_root()]]
+            spaces.add(root, args.name, args.url, projects)
+            print(f"subscribed: {args.name}")
+        elif args.command == "remove":
+            spaces.remove(root, args.name)
+            print(f"unsubscribed: {args.name}, local clone retained")
+        elif args.command == "sync":
+            return spaces.sync_all(root)
+        else:
+            subscriptions = spaces.load(root)
+            if not subscriptions:
+                print("no subscriptions")
+            for space in subscriptions.values():
+                try:
+                    status = space.status()
+                except OSError as e:
+                    status = {"error": str(e)}
+                result = status.get("error", "OK" if status.get("commit") else "pending")
+                print(f"{space.name}  {status.get('commit', '')[:12]}  "
+                      f"{status.get('synced', 'never synced')}  {result}")
+                print(f"  projects: {', '.join(space.projects)}")
+        return 0
+    except (OSError, ValueError, RuntimeError) as e:
+        raise spaces.SpaceError(str(e)) from e
+
+
+def _recall(args, limit: int) -> dict[str, list[Hit]]:
+    groups = {"personal": search(WikiStore(Path(args.wiki_dir)), args.query, limit)}
+    if args.explicit_wiki:
+        return groups
+    try:
+        subscriptions = spaces.load(Path(args.state_dir))
+    except (spaces.SpaceError, OSError, ValueError) as e:
+        print(f"warning: ignoring spaces.toml: {e}", file=sys.stderr)
+        return groups
+    for space in subscriptions.values():
+        try:
+            if space.matches(Path.cwd().resolve()):
+                groups[space.name] = search(space, args.query, limit, headings=True)
+        except (spaces.SpaceError, OSError, ValueError, RuntimeError) as e:
+            print(f"warning: skipping {space.name}: {e}", file=sys.stderr)
+    return groups
+
+
 def cmd_search(args) -> int:
-    wiki = WikiStore(Path(args.wiki_dir))
-    hits = search(wiki, args.query, limit=args.n)
+    groups = _recall(args, args.n)
+    hits = [(name, hit) for name, matches in groups.items() for hit in matches]
     if not hits:
         print("no matches")
         return 1
-    for hit in hits:
-        print(f"{hit.score:6.1f}  wiki/pages/{hit.page.slug}.md")
+    hits.sort(key=lambda pair: pair[1].score, reverse=True)
+    for name, hit in hits[:args.n]:
+        label = f"[{name}] " if len(groups) > 1 else ""
+        root = "wiki" if name == "personal" else f"spaces/{name}"
+        print(f"{hit.score:6.1f}  {label}{root}/pages/{hit.page.slug}.md")
         print(f"         {hit.snippet}")
     return 0
 
 
 def cmd_inject(args) -> int:
-    wiki = WikiStore(Path(args.wiki_dir))
-    block = build_injection(wiki, args.query, max_chars=args.max_chars)
+    groups = _recall(args, 5)
+    block = (render_hits(groups["personal"], args.max_chars) if len(groups) == 1
+             else render_spaces(groups, args.max_chars))
     if not block:
         print("no relevant memory found", file=sys.stderr)
         return 1
@@ -538,7 +590,7 @@ def main(argv: list[str] | None = None) -> int:
         prog="supermemory",
         description="Distill AI agent (codex / opencode / Kimi Code / Claude Code) session logs into an LLM-curated memory wiki.",
     )
-    ap.add_argument("--wiki-dir", default=str(DEFAULT_WIKI_DIR), help="wiki directory (default: ~/.super-memory/wiki)")
+    ap.add_argument("--wiki-dir", help="wiki directory (default: ~/.super-memory/wiki)")
     ap.add_argument("--state-dir", default=str(DEFAULT_STATE_DIR), help="state directory (default: ~/.super-memory)")
     sub = ap.add_subparsers(dest="command", required=True)
 
@@ -586,10 +638,32 @@ def main(argv: list[str] | None = None) -> int:
     p_status = sub.add_parser("status", help="show wiki and ingest state")
     p_status.set_defaults(func=cmd_status)
 
+    add = sub.add_parser("add", help="subscribe to a team Git wiki")
+    add.add_argument("name")
+    add.add_argument("url")
+    add.add_argument("--project", action="append", help="project directory (repeatable, default: Git root or cwd)")
+    add.set_defaults(func=cmd_spaces)
+    remove = sub.add_parser("remove", help="unsubscribe without deleting the local clone")
+    remove.add_argument("name")
+    remove.set_defaults(func=cmd_spaces)
+    sub.add_parser("list", help="list subscriptions and last sync results").set_defaults(func=cmd_spaces)
+    sub.add_parser("sync", help="fast-forward all team wikis").set_defaults(func=cmd_spaces)
+
     args = ap.parse_args(argv)
+    args.explicit_wiki = args.wiki_dir is not None
+    if not args.explicit_wiki:
+        args.wiki_dir = str(DEFAULT_WIKI_DIR)
     try:
+        if args.command in ("apply", "ingest"):
+            try:
+                state_dir = Path(args.state_dir)
+                spaces.check_personal_destination(Path(args.wiki_dir), state_dir, DEFAULT_STATE_DIR)
+                if state_dir != DEFAULT_STATE_DIR:
+                    spaces.check_personal_destination(state_dir, DEFAULT_STATE_DIR)
+            except (OSError, RuntimeError) as e:
+                raise spaces.SpaceError(f"cannot verify personal memory directory: {e}") from e
         return args.func(args)
-    except StateError as e:
+    except (StateError, spaces.SpaceError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
 

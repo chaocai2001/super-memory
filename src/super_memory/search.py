@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Protocol
 
-from .wiki import Page, WikiStore
+from .wiki import RELATED_HEADING, Page, WikiStore
 
 
 def tokenize(text: str) -> list[str]:
@@ -45,8 +46,10 @@ class Hit:
     tokens: tuple[str, ...] = ()
 
 
-def _snippet(page: Page, query_tokens: list[str], width: int = 200) -> str:
+def _snippet(page: Page, query_tokens: list[str], width: int = 200, *, headings: bool = False) -> str:
     for heading, body in page.sections.items():
+        if headings and any(tok in heading.lower() for tok in query_tokens):
+            return f"[{heading}] " + body[:width].replace("\n", " ")
         for line in body.splitlines():
             line = line.strip()
             if not line:
@@ -58,12 +61,14 @@ def _snippet(page: Page, query_tokens: list[str], width: int = 200) -> str:
     return body[:width].replace("\n", " ")
 
 
-def _score_page(page: Page, q_tokens: list[str], q_weak: list[str]) -> float:
+def _score_page(page: Page, q_tokens: list[str], q_weak: list[str], *, headings: bool = False) -> float:
     score = 0.0
     slug_tokens = tokenize(page.slug)
     title_low = page.title.lower()
     summary_low = page.summary.lower()
     body_text = "\n".join(page.sections.values()).lower()
+    if headings:
+        body_text += "\n" + "\n".join(page.sections).lower()
     for tok in q_tokens:
         if tok in slug_tokens or tok in title_low:
             score += 5.0
@@ -75,7 +80,11 @@ def _score_page(page: Page, q_tokens: list[str], q_weak: list[str]) -> float:
     return score
 
 
-def search(store: WikiStore, query: str | list[str], limit: int = 5) -> list[Hit]:
+class PageSource(Protocol):
+    def list_pages(self) -> list[Page]: ...
+
+
+def search(store: PageSource, query: str | list[str], limit: int = 5, *, headings: bool = False) -> list[Hit]:
     queries = [query] if isinstance(query, str) else list(query)
     pages = store.list_pages()
     best: dict[str, tuple[Page, float, list[str], tuple[str, ...]]] = {}
@@ -87,12 +96,12 @@ def search(store: WikiStore, query: str | list[str], limit: int = 5) -> list[Hit
         # Prefer a complete query (especially a CJK phrase) before its individual tokens.
         terms = tuple(dict.fromkeys([q.strip().lower(), *q_tokens, *q_weak]))
         for page in pages:
-            score = _score_page(page, q_tokens, q_weak)
+            score = _score_page(page, q_tokens, q_weak, headings=headings)
             if score > 0:
                 prev = best.get(page.slug)
                 if prev is None or score > prev[1]:
                     best[page.slug] = (page, score, q_tokens, terms)
-    hits = [Hit(page=p, score=s, snippet=_snippet(p, toks), tokens=terms)
+    hits = [Hit(page=p, score=s, snippet=_snippet(p, toks, headings=headings), tokens=terms)
             for p, s, toks, terms in best.values()]
     hits.sort(key=lambda h: h.score, reverse=True)
     return hits[:limit]
@@ -126,24 +135,31 @@ def _excerpt(text: str, tokens: tuple[str, ...], budget: int) -> str:
 
 def build_injection(store: WikiStore, query: str | list[str], max_chars: int = 4000, limit: int = 5) -> str:
     """Render top hits as a memory block suitable for pasting into a new session."""
-    hits = search(store, query, limit=limit)
+    return render_hits(search(store, query, limit=limit), max_chars)
+
+
+def _page_text(hit: Hit, space: str = "") -> str:
+    page = hit.page
+    source = f"[{space}] " if space else ""
+    personal = space in ("", "personal")
+    path = "wiki" if personal else f"spaces/{space}"
+    block = [f"## {source}{page.title} ({path}/pages/{page.slug}.md)"]
+    if page.summary:
+        block.append(page.summary)
+    block.append("")
+    for heading, body in page.sections.items():
+        if not personal or heading != RELATED_HEADING:
+            block.extend([f"### {heading}", body.strip(), ""])
+    return "\n".join(block)
+
+
+def render_hits(hits: list[Hit], max_chars: int) -> str:
     if not hits or max_chars <= 0:
         return ""
     header = "# Relevant memory (from super-memory wiki)\n\n"
     output = header if max_chars >= len(header) + 64 else ""
     for hit in hits:
-        page = hit.page
-        block = [f"## {page.title} (wiki/pages/{page.slug}.md)"]
-        if page.summary:
-            block.append(page.summary)
-        block.append("")
-        for heading, body in page.sections.items():
-            if heading == "Related":
-                continue
-            block.append(f"### {heading}")
-            block.append(body.strip())
-            block.append("")
-        text = "\n".join(block)
+        text = _page_text(hit)
         separator = "\n" if output and output != header else ""
         remaining = max_chars - len(output) - len(separator)
         if remaining <= 0:
@@ -152,3 +168,45 @@ def build_injection(store: WikiStore, query: str | list[str], max_chars: int = 4
         if len(text) > remaining:
             break
     return output
+
+
+def _split_budget(capacities: list[int], total: int) -> list[int]:
+    """Split evenly, returning unused room from the smallest sources first."""
+    budgets = [0] * len(capacities)
+    for i, index in enumerate(sorted(range(len(capacities)), key=capacities.__getitem__)):
+        room = min(capacities[index], total // (len(capacities) - i))
+        budgets[index] = room
+        total -= room
+    return budgets
+
+
+def render_spaces(groups: dict[str, list[Hit]], max_chars: int) -> str:
+    """Reserve half for personal memory, then share the rest among matching teams."""
+    blocks = {name: [(_page_text(h, name), h.tokens) for h in hits]
+              for name, hits in groups.items() if hits}
+    if not blocks or max_chars <= 0:
+        return ""
+    sizes = {name: sum(len(text) for text, _ in entries) + len(entries) - 1
+             for name, entries in blocks.items()}
+    personal = sizes.pop("personal", 0)
+    total = max(0, max_chars - len(blocks) + 1)
+    private, shared = _split_budget([personal, sum(sizes.values())], total)
+    limits = dict(zip(sizes, _split_budget(list(sizes.values()), shared)))
+    limits["personal"] = private
+    parts = []
+    for name, entries in blocks.items():
+        remaining = limits[name]
+        for text, tokens in entries:
+            # Even when a title cannot fit, never inject an unattributed excerpt.
+            label = f"[{name}] "
+            if remaining <= len(label):
+                break
+            if len(text) > remaining:
+                excerpt = _excerpt(text, tokens, remaining)
+                if not excerpt.startswith("## " + label):
+                    excerpt = label + _excerpt(text, tokens, remaining - len(label))
+                parts.append(excerpt)
+                break
+            parts.append(text)
+            remaining -= len(text) + 1
+    return "\n".join(parts)

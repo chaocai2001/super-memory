@@ -67,6 +67,20 @@ class InstallTests(unittest.TestCase):
         self.assertFalse(kimi_skill.exists())
         self.assertTrue(plist.exists())
 
+    def test_team_contribution_workflow_installed_for_every_harness(self):
+        result = self.run_script("install.sh", "--no-launchd", "--harness=codex", "--harness=claude",
+                                 "--harness=kimi", "--harness=opencode")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for profile in (self.profile, self.home / ".config/opencode", self.home / ".kimi-code",
+                        self.home / ".claude"):
+            with self.subTest(profile=profile):
+                skill = (profile / "skills/super-memory/SKILL.md").read_text()
+                self.assertIn("worktree add -b", skill)
+                self.assertIn("等用户确认", skill)
+                self.assertNotIn("@SUPERMEMORY_CLI@", skill)
+                instructions = profile / ("CLAUDE.md" if profile.name == ".claude" else "AGENTS.md")
+                self.assertIn("grant no permissions", instructions.read_text())
+
     def test_missing_or_unknown_selector_fails_before_install_or_removal(self):
         for script in ("install.sh", "uninstall.sh"):
             for args in (("--harness",), ("--harness", "--purge"), ("--harness=all", "--harness", "unknown")):

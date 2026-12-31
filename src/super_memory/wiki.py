@@ -57,8 +57,8 @@ class Page:
         return "\n".join(lines)
 
 
-def parse_page(slug: str, text: str) -> Page:
-    page = Page(slug=slug, title=slug)
+def parse_page(slug: str, text: str, *, include_intro: bool = False) -> Page:
+    page = Page(slug=slug, title="")
     fm_match = re.match(r"^---\n(.*?)\n---\n", text, re.DOTALL)
     body = text
     if fm_match:
@@ -81,7 +81,11 @@ def parse_page(slug: str, text: str) -> Page:
     current_heading = None
     buf: list[str] = []
     def flush():
-        if current_heading is not None:
+        if current_heading is None and include_intro:
+            intro = "\n".join(buf).strip()
+            if intro:
+                page.sections["Overview"] = intro
+        elif current_heading is not None:
             existing = page.sections.get(current_heading, "")
             body_text = "\n".join(buf).strip()
             page.sections[current_heading] = "\n".join(filter(None, (existing, body_text)))
@@ -95,9 +99,12 @@ def parse_page(slug: str, text: str) -> Page:
         elif current_heading is not None:
             buf.append(line)
         elif re.match(r"^# ", line):
-            if not fm_match:
+            if not page.title:
                 page.title = line[2:].strip()
+        elif include_intro:
+            buf.append(line)
     flush()
+    page.title = page.title or slug
     return page
 
 

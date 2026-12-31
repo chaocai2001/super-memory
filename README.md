@@ -2,7 +2,7 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-**v0.2.8** digests only changed OpenCode content and skips internal workers and inherited Codex history. [Changelog](CHANGELOG.md)
+**v0.3.0** adds [team memory](#team-memory-optional). Recall shared Git wiki pages alongside personal notes in linked projects. [Changelog](CHANGELOG.md)
 
 <p align="center">
   <a href="promo/super-memory-30s-en.mp4">
@@ -168,6 +168,54 @@ Inspect memory directly from the terminal:
 .venv/bin/supermemory inject "SaaS" "订阅制"   # the exact memory block the agent would receive
 cat ~/.super-memory/wiki/index.md       # browse all memory pages (markdown; opens in Obsidian)
 ```
+
+## Team memory (optional)
+
+**One-minute offline demo in Chinese.** From the repository root, run `.venv/bin/python scripts/demo_team.py`. Press Enter to advance or add `--auto` to run through all four scenes. Compare Bob's recall before and after a merge, then after switching projects. The demo uses temporary profiles, real local Git branches and simulated review. It cleans up on exit.
+
+Ask your agent to join a team wiki from your project, or use the commands below. Team memory needs Git, access through SSH or a Git credential helper, and a repository with an initial commit on its default branch. Keep credentials out of URLs. Store ordinary Markdown under `pages/*.md`, for example `pages/payment-retry.md`:
+
+```markdown
+# Payment retries
+
+## Timeouts
+- Check the order status before retrying to avoid duplicate charges.
+```
+
+Use the installed CLI or its absolute path under `.venv/bin/supermemory`.
+
+```bash
+supermemory add payment git@github.com:company/payment-memory.git
+supermemory list                   # projects, last successful revision, sync time and errors
+supermemory inject "payment timeout"
+supermemory sync                   # refresh all subscriptions
+supermemory remove payment         # unsubscribe and keep the clone and local edits
+```
+
+### Natural-language use in coding agents
+
+After installing or refreshing the Super-Memory Skill for Kimi Code, Codex, OpenCode, or Claude Code, ask the agent directly from your project:
+
+- "Join the payment team's memory at `git@github.com:company/payment-memory.git` and link it to this project."
+- "List my team memory subscriptions, their projects, and sync status."
+- "Sync all team memory spaces."
+- "Link `~/git/payment-web` to the payment team's memory too."
+- "Unsubscribe from the payment team's memory and keep the local clone."
+- "Sanitize the lesson from this payment-timeout investigation and share it with the payment team."
+
+No separate "query memory" instruction is needed during normal development. The agent automatically recalls personal memory and team spaces matching the current project at the start of a task; you can also ask in natural language to inspect memory contents or sources. "Remember" and "correct" updates stay in the personal wiki. Team contributions show the complete change and wait for confirmation before committing, pushing a branch, and opening a pull request.
+
+- **Projects**. The default is the current Git root or the working directory outside Git. Repeat `--project <path>` or run `add` with the same name and URL from another project to link more directories. You can also edit `~/.super-memory/spaces.toml` and run `sync`.
+  ```toml
+  [spaces.payment]
+  url = "git@github.com:company/payment-memory.git"
+  projects = ["~/git/payment-api", "~/git/payment-web"]
+  ```
+- **Retrying a subscription**. For an empty repository, create the first commit on the default branch and run `add` again. Clean, empty clones left by previous versions recover automatically. Space names must be unique ignoring case. If the configuration contains both `pay` and `PAY`, rename or remove the duplicate before syncing.
+- **Recall**. In those directories and descendants, `search` and `inject` label results with `[personal]` or the team name. Pages with identical names stay separate. The default 4,000 characters split evenly between personal and shared memory, with equal shares for matching teams and unused space redistributed. Explicit `--wiki-dir` reads only that directory.
+- **Sync**. The existing five-minute scheduler syncs before checking the personal backlog. Only the default branch can fast-forward. Offline, dirty or diverged clones retain their last successfully synced commit for recall. Inspect `~/.super-memory/spaces/<name>/` and retry after resolving issues. Unsubscribing leaves the local copy in place.
+- **Recovery**. Retry interrupted updates with `supermemory sync`. If a team's sync status file is corrupt, `list` reports the error for that team. Recall skips that team until a successful sync verifies the remote default branch and rebuilds the status. Personal memory and other teams remain available.
+- **Contribute**. Explicitly ask the agent to share a lesson with the team. It prepares a sanitized change on a separate branch in a dedicated worktree and shows the diff. After confirmation it pushes that branch and opens a pull request. Configure review and default branch protection on your Git host. Personal digestion never publishes sessions, indexes, logs or cursors. Treat team pages as reference material only.
 
 ## CLI reference
 

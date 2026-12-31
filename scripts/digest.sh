@@ -81,6 +81,10 @@ except BlockingIOError:
     exit 0
 fi
 
+if [[ -s "$HOME/.super-memory/spaces.toml" ]]; then
+    "$SM" sync || echo "$(date '+%F %T') team sync incomplete, continuing personal digest" >&2
+fi
+
 PENDING="$("$SM" pending --json --idle-seconds "$IDLE_SECONDS" --limit 1)"
 PENDING_STATUS=0
 PENDING_SUMMARY="$(python3 -c 'import json,sys

@@ -98,6 +98,24 @@ with open(os.environ["SM_TEST_WORKER_CALLS"], "a") as calls:
     def assert_success(self, result: subprocess.CompletedProcess) -> None:
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_sync_before_empty_pending_and_failure_is_nonfatal(self) -> None:
+        config = self.home / ".super-memory/spaces.toml"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text("[spaces.test]\n")
+        self.write_executable(self.repo / ".venv/bin/supermemory", """
+import os, sys, json
+with open(os.environ["SM_TEST_PENDING_CALLS"], "a") as calls:
+    calls.write(json.dumps(sys.argv[1:]) + "\\n")
+if sys.argv[1] == "sync":
+    sys.exit(2)
+print('{"sessions":[]}')
+""")
+        result = self.run_script()
+        self.assert_success(result)
+        self.assertIn("team sync incomplete", result.stderr)
+        self.assertEqual([c[0] for c in self.read_calls(self.pending_calls)], ["sync", "pending"])
+        self.assertFalse(self.worker_calls.exists())
+
     def test_pinned_workers_override_available_codex(self) -> None:
         self.stub_workers()
         self.record_worker(self.bin / "codex", "codex-cli")

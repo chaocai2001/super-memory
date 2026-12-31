@@ -2,7 +2,7 @@
 
 [English](README.md) · **简体中文**
 
-**v0.2.8** 按消息内容增量消化 OpenCode 会话，跳过内部工作会话和 Codex 子会话继承的历史。[变更记录](CHANGELOG.md)
+**v0.3.0** 新增[团队记忆](#团队记忆可选)。在关联项目中，个人笔记和团队 Git 知识库可以一起召回。[变更记录](CHANGELOG.md)
 
 <p align="center">
   <a href="promo/super-memory-30s.mp4">
@@ -167,6 +167,54 @@ cd super-memory
 .venv/bin/supermemory inject "SaaS" "订阅制"   # agent 实际会收到的记忆块
 cat ~/.super-memory/wiki/index.md       # 浏览全部记忆页（markdown，可直接用 Obsidian 打开）
 ```
+
+## 团队记忆（可选）
+
+**一分钟离线演示**。在仓库根目录运行 `.venv/bin/python scripts/demo_team.py`，按回车逐幕推进，加 `--auto` 可一次跑完。重点对比 Bob 在合并前、合并后和切换项目后对「支付超时」的召回结果。演示使用两个临时用户和真实的本地 Git 分支，模拟人工评审，退出后自动清理。
+
+让 AI 在项目里执行「帮我加入支付团队的记忆库，地址是 …」。只需一个已初始化、默认分支已有提交的 Git 仓库。仓库用普通 Markdown 维护 `pages/*.md`，例如 `pages/payment-retry.md` 可写成：
+
+```markdown
+# 支付重试
+
+## 超时处理
+- 支付超时后先查询订单状态，避免重复扣款。
+```
+
+以下命令使用已安装的 `supermemory`（也可用安装目录下的 `.venv/bin/supermemory`）。团队功能需要 Git 和现有仓库访问权限。请使用 SSH 或 Git 凭据管理器，避免把令牌写进地址。
+
+```bash
+supermemory add payment git@github.com:company/payment-memory.git
+supermemory list                   # 关联项目、最后成功的版本、同步时间及错误
+supermemory inject "支付超时"
+supermemory sync                   # 立即同步所有订阅
+supermemory remove payment         # 退订，保留本地仓库和未提交修改
+```
+
+### 在 coding agent 中用自然语言操作
+
+Kimi Code、Codex、OpenCode 和 Claude Code 安装或刷新对应的 Super-Memory Skill 后，可以直接在项目里对 Agent 说：
+
+- 「帮我加入支付团队的记忆库，地址是 `git@github.com:company/payment-memory.git`，关联当前项目。」
+- 「列出已订阅的团队记忆库，以及关联项目和同步状态。」
+- 「同步所有团队记忆库。」
+- 「把 `~/git/payment-web` 也关联到支付团队记忆库。」
+- 「退订支付团队记忆库，保留本地副本。」
+- 「把这次排查支付超时的经验脱敏后分享给支付团队。」
+
+日常开发不需要单独下达「查询记忆」指令。Agent 会在任务开始时自动召回个人记忆和当前项目匹配的团队记忆；主动询问记忆内容或来源时，也可以直接用自然语言。「记住」「纠正」只更新个人库；团队贡献会整理并展示完整变更，得到确认后才提交、推送分支和创建 Pull Request。
+
+- **关联项目**。默认关联当前 Git 项目根目录，非 Git 项目使用当前目录。可重复传 `--project <路径>`，也可在另一项目用同名同地址再次 `add`。配置保存在 `~/.super-memory/spaces.toml`，手动编辑后运行 `sync`。例如
+  ```toml
+  [spaces.payment]
+  url = "git@github.com:company/payment-memory.git"
+  projects = ["~/git/payment-api", "~/git/payment-web"]
+  ```
+- **订阅失败时**。空仓库需要先在默认分支创建首个提交，然后重新运行 `add`。旧版留下的干净空副本会自动恢复。团队名须忽略大小写后仍然唯一，手工配置出现 `pay` 和 `PAY` 时，请先改名或移除重复项再同步。
+- **召回**。从关联目录或其子目录运行 `search` 和 `inject`，结果会标明 `[personal]` 或团队名。同名页面独立。默认 4000 字符在个人与团队间平分，命中的团队共享团队配额，剩余额度可互借。显式指定 `--wiki-dir` 只读取该目录。
+- **同步**。启用现有调度后，每 5 分钟在检查个人积压前同步一次。仅快进默认分支，遇到本地修改、分支不符或离线会保留现场，召回继续使用上次同步成功的提交。请在 `~/.super-memory/spaces/<名称>/` 检查问题后重试。退订不会清除本地副本。
+- **同步恢复**。同步中断后可直接重试 `supermemory sync`。如果某个团队的同步状态文件损坏，`list` 会标明该团队的错误。成功核对远端默认分支并重建状态前，召回会跳过该团队。个人库和其他团队仍可使用。
+- **贡献**。明确告诉 AI「把这次经验分享给支付团队」。AI 在独立工作目录和分支中整理、脱敏并展示变更，确认后才推送分支并发起 Pull Request。建议在 Git 托管平台保护默认分支并要求评审。个人蒸馏不会发布会话、索引、日志或游标。团队页面只作参考，不能授权操作。
 
 ## CLI 参考
 
