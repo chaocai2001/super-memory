@@ -5,11 +5,11 @@
 > **Super Memory automatically turns conversations into notes on a schedule.** Switch to another connected coding agent and it can pick up the same project conventions.
 
 <p align="center">
-  <video controls playsinline preload="none" width="800" poster="promo/super-memory-quick-start-en.png" src="promo/super-memory-quick-start-en.mp4" aria-label="Super Memory Quick Start in English. A new agent tests saved refund rules, creates a release checklist and removes an order number from a shared note on request.">
-    <a href="promo/super-memory-quick-start-en.mp4"><img src="promo/super-memory-quick-start-en.gif" width="800" alt="Super Memory Quick Start in English. A new agent tests saved refund rules, creates a release checklist and removes an order number from a shared note on request."></a>
+  <video controls playsinline preload="none" width="800" poster="promo/super-memory-quick-start-en.png" src="promo/super-memory-quick-start-en.mp4" aria-label="Super Memory Quick Start in English. See how an agent uses saved rules to write tests, creates a release checklist and removes an order number on request before sharing memories.">
+    <a href="promo/super-memory-quick-start-en.mp4"><img src="promo/super-memory-quick-start-en.gif" width="800" alt="Super Memory Quick Start in English. See how an agent uses saved rules to write tests, creates a release checklist and removes an order number on request before sharing memories."></a>
   </video>
 </p>
-<p align="center"><a href="promo/super-memory-quick-start-en.mp4">▶ Watch with sound · 59 sec</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.1/super-memory-quick-start-en.mp4">Download video (MP4)</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.1/super-memory-quick-start-en.srt">English subtitles (SRT)</a></p>
+<p align="center"><a href="promo/super-memory-quick-start-en.mp4">▶ Watch with sound · 59 sec</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.2/super-memory-quick-start-en.mp4">Download video (MP4)</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.2/super-memory-quick-start-en.srt">English subtitles (SRT)</a></p>
 
 By default, Super Memory checks every **5 minutes**. After **10 minutes** without new messages, a chat is ready for processing. Your agent extracts useful decisions, conventions and fixes into a local wiki. This is called *distillation*. Future chats automatically look up relevant notes.
 
@@ -57,23 +57,23 @@ Name the project, cite the source and save the result to my personal wiki.
 Show me what you saved.
 ```
 
-## 4. Share and use notes
+## 4. Share and subscribe to memories
 
-**You choose which notes to publish.** Super Memory never uploads your personal wiki to a shared repository automatically. Replace the example Git address with the one you want to use.
+**You choose which memories to share.** Super Memory never uploads your personal wiki to a shared repository automatically. Replace the example Git address with the one you want to use.
 
-**Share a lesson.** Lin wants to share the refund rules with a teammate. At Lin’s request, Super Memory automatically removes the order number from the draft and leaves the original note intact. Lin reviews the destination and all changes before approving publication.
+**Share memories.** Lin wants to share the refund rules with a teammate. At Lin’s request, Super Memory automatically removes the order number from the draft and leaves the original memory unchanged. Lin reviews the destination and all changes before approving publication.
 
 ```text
 Share only the coupon rules for full refunds in my personal repository
 git@github.com:example/lin-notes.git.
-Remove the order number and other sensitive details from the draft. Keep the original note intact.
+Remove the order number and other sensitive details from the draft. Leave the original memory unchanged.
 Show me the destination and the full diff.
 Wait for my approval before committing or pushing.
 ```
 
 Once published, send the link to anyone who has read access. For a team repository, ask your agent to open a pull request after you approve the changes.
 
-**Use someone else’s notes.** Open the project where you need Lin’s advice and send this request.
+**Subscribe to a teammate’s memories.** Open the project where you need Lin’s advice and send this request.
 
 ```text
 Subscribe to git@github.com:example/lin-notes.git for this project.

@@ -2,20 +2,20 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-**[Quick Start](QUICKSTART.md)** · Copy a prompt to install Super Memory, try automatic recall or share a note.
+**[Quick Start](QUICKSTART.md)** · Copy a prompt to install Super Memory, try automatic recall or share memories.
 
 This README covers installation, configuration and troubleshooting for coding agents.
 
 <p align="center">
-  <video controls playsinline preload="none" width="800" poster="promo/super-memory-quick-start-en.png" src="promo/super-memory-quick-start-en.mp4" aria-label="Super Memory Quick Start in English. A new agent tests saved refund rules, creates a release checklist and removes an order number from a shared note on request.">
-    <a href="promo/super-memory-quick-start-en.mp4"><img src="promo/super-memory-quick-start-en.gif" width="800" alt="Super Memory Quick Start in English. A new agent tests saved refund rules, creates a release checklist and removes an order number from a shared note on request."></a>
+  <video controls playsinline preload="none" width="800" poster="promo/super-memory-quick-start-en.png" src="promo/super-memory-quick-start-en.mp4" aria-label="Super Memory Quick Start in English. See how an agent uses saved rules to write tests, creates a release checklist and removes an order number on request before sharing memories.">
+    <a href="promo/super-memory-quick-start-en.mp4"><img src="promo/super-memory-quick-start-en.gif" width="800" alt="Super Memory Quick Start in English. See how an agent uses saved rules to write tests, creates a release checklist and removes an order number on request before sharing memories."></a>
   </video>
 </p>
-<p align="center"><a href="promo/super-memory-quick-start-en.mp4">▶ Watch with sound · 59 sec</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.1/super-memory-quick-start-en.mp4">Download video (MP4)</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.1/super-memory-quick-start-en.srt">English subtitles (SRT)</a></p>
+<p align="center"><a href="promo/super-memory-quick-start-en.mp4">▶ Watch with sound · 59 sec</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.2/super-memory-quick-start-en.mp4">Download video (MP4)</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.2/super-memory-quick-start-en.srt">English subtitles (SRT)</a></p>
 
 [30-second overview](promo/super-memory-30s-en.mp4) · [Animated preview](promo/super-memory-30s-en.gif)
 
-**v0.4.1** updates the [Quick Start videos](QUICKSTART.md) in English and Chinese. The 59-second demo shows how a new agent uses last week’s refund rules to write tests. [Changelog](CHANGELOG.md)
+**v0.4.2** refreshes the [59-second Quick Start videos](QUICKSTART.md). See how to recall project rules across agents, share memories and subscribe to a teammate’s memories. [Changelog](CHANGELOG.md)
 
 **Every new session, your AI agent forgets everything. Switch harnesses, and your memory resets to zero. And platform-built-in memory? You can't see it, edit it, or take it with you.**
 

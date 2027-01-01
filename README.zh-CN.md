@@ -2,20 +2,20 @@
 
 [English](README.md) · **简体中文**
 
-**[Quick Start · 快速上手](QUICKSTART.zh-CN.md)** · 复制给 Coding Agent，完成安装、体验自动记忆和分享经验。
+**[Quick Start · 快速上手](QUICKSTART.zh-CN.md)** · 复制安装指令给编程助手，体验自动召回和分享记忆。
 
 本 README 供 Coding Agent 查阅安装步骤、命令和故障排查细节。
 
 <p align="center">
-  <video controls playsinline preload="none" width="800" poster="promo/super-memory-quick-start.png" src="promo/super-memory-quick-start.mp4" aria-label="Super Memory 中文快速上手，演示如何用上周的退款规则补充测试、提炼文档和按指令删除分享稿中的敏感信息">
-    <a href="promo/super-memory-quick-start.mp4"><img src="promo/super-memory-quick-start.gif" width="800" alt="Super Memory 中文快速上手，演示如何用上周的退款规则补充测试、提炼文档和按指令删除分享稿中的敏感信息"></a>
+  <video controls playsinline preload="none" width="800" poster="promo/super-memory-quick-start.png" src="promo/super-memory-quick-start.mp4" aria-label="Super Memory 中文快速上手，演示如何用上周的退款规则补充测试、从文档提炼清单，以及分享记忆时按指令删除敏感信息">
+    <a href="promo/super-memory-quick-start.mp4"><img src="promo/super-memory-quick-start.gif" width="800" alt="Super Memory 中文快速上手，演示如何用上周的退款规则补充测试、从文档提炼清单，以及分享记忆时按指令删除敏感信息"></a>
   </video>
 </p>
-<p align="center"><a href="promo/super-memory-quick-start.mp4">▶ 播放有声视频 · 59 秒</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.1/super-memory-quick-start.mp4">下载视频 (MP4)</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.1/super-memory-quick-start.zh-CN.srt">中文字幕 (SRT)</a></p>
+<p align="center"><a href="promo/super-memory-quick-start.mp4">▶ 播放有声视频 · 59 秒</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.2/super-memory-quick-start.mp4">下载视频 (MP4)</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.2/super-memory-quick-start.zh-CN.srt">中文字幕 (SRT)</a></p>
 
 [30 秒简介](promo/super-memory-30s.mp4) · [查看动图](promo/super-memory-30s.gif)
 
-**v0.4.1** 更新了[中英文快速上手视频](QUICKSTART.zh-CN.md)。用 59 秒看新助手如何根据上周的退款规则补全测试。[变更记录](CHANGELOG.md)
+**v0.4.2** 的[快速上手视频](QUICKSTART.zh-CN.md)用 59 秒演示如何跨助手召回项目规则、分享记忆和订阅同事的记忆。[变更记录](CHANGELOG.md)
 
 **每次开新会话，你的 AI agent 就失忆一次；换个 harness，记忆直接归零；而平台内置的记忆，你又看不见、改不了、带不走。**
 

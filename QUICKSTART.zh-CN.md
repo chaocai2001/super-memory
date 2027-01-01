@@ -5,11 +5,11 @@
 > **换个编程助手，也能用上之前定好的项目规则。** Super Memory 会定时整理对话，让已接入的助手在新会话中查到相关约定。
 
 <p align="center">
-  <video controls playsinline preload="none" width="800" poster="promo/super-memory-quick-start.png" src="promo/super-memory-quick-start.mp4" aria-label="Super Memory 中文快速上手，演示如何用上周的退款规则补充测试、提炼文档和按指令删除分享稿中的敏感信息">
-    <a href="promo/super-memory-quick-start.mp4"><img src="promo/super-memory-quick-start.gif" width="800" alt="Super Memory 中文快速上手，演示如何用上周的退款规则补充测试、提炼文档和按指令删除分享稿中的敏感信息"></a>
+  <video controls playsinline preload="none" width="800" poster="promo/super-memory-quick-start.png" src="promo/super-memory-quick-start.mp4" aria-label="Super Memory 中文快速上手，演示如何用上周的退款规则补充测试、从文档提炼清单，以及分享记忆时按指令删除敏感信息">
+    <a href="promo/super-memory-quick-start.mp4"><img src="promo/super-memory-quick-start.gif" width="800" alt="Super Memory 中文快速上手，演示如何用上周的退款规则补充测试、从文档提炼清单，以及分享记忆时按指令删除敏感信息"></a>
   </video>
 </p>
-<p align="center"><a href="promo/super-memory-quick-start.mp4">▶ 播放有声视频 · 59 秒</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.1/super-memory-quick-start.mp4">下载视频 (MP4)</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.1/super-memory-quick-start.zh-CN.srt">中文字幕 (SRT)</a></p>
+<p align="center"><a href="promo/super-memory-quick-start.mp4">▶ 播放有声视频 · 59 秒</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.2/super-memory-quick-start.mp4">下载视频 (MP4)</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.2/super-memory-quick-start.zh-CN.srt">中文字幕 (SRT)</a></p>
 
 默认每 **5 分钟**检查一次。会话连续 **10 分钟**没有新消息后，后台会分批提炼项目约定、技术决策和排错经验，存入记忆库。这个过程叫「蒸馏」。下次遇到相关任务，Agent 会自动查找这些记忆。
 
@@ -56,11 +56,11 @@
 标明适用项目和文档来源，写入我的个人记忆，告诉我记住了哪些要点。
 ```
 
-## 4. 记忆分享
+## 4. 分享和订阅记忆
 
-**你可以分享自己选定的经验，也可以使用别人分享的记忆。** 个人记忆不会自动上传到共享仓库。请把示例地址换成实际的 Git 仓库地址。
+**你可以分享自己选定的记忆，也可以使用别人分享的记忆。** 个人记忆不会自动上传到共享仓库。请把示例地址换成实际的 Git 仓库地址。
 
-**分享给别人**。小林想把退款规则分享给同事。Super Memory 会按指令自动从分享稿中删除订单号等敏感信息，保留本地原文。小林核对目标地址和完整改动，确认后助手才会发布。
+**分享记忆**。小林想把退款规则分享给同事。Super Memory 会按指令自动从分享稿中删除订单号等敏感信息，保留本地原文。小林核对目标地址和完整改动，确认后助手才会发布。
 
 准备好有写入权限的个人共享库后，可以这样告诉助手。
 
@@ -73,7 +73,7 @@ git@github.com:example/lin-notes.git。
 
 发布后，把仓库地址发给有读取权限的同事。如果目标是团队仓库，请让 Agent 在确认后发起评审。
 
-**使用别人的记忆**。拿到小林的地址后，在你需要这些经验的项目里说：
+**订阅同事的记忆**。拿到小林的地址后，在你需要这些经验的项目里说：
 
 ```text
 订阅小林的共享库 git@github.com:example/lin-notes.git，关联当前项目。

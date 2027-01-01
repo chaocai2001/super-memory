@@ -6,6 +6,23 @@
 
 ## [Unreleased]
 
+## [0.4.2] - 2027-01-01
+
+[中文快速上手](https://github.com/chaocai2001/super-memory/blob/v0.4.2/QUICKSTART.zh-CN.md) · [English Quick Start](https://github.com/chaocai2001/super-memory/blob/v0.4.2/QUICKSTART.md)
+
+### 分享和订阅记忆
+
+中英文 Quick Start 完整视频已更新。最后两章统一使用「分享记忆」和「订阅记忆」（Share memories / Subscribe to memories）。演示中，小林让助手从分享稿中删除订单号，确认后再发布。同事订阅后就能查到退款规则和出处。
+
+两版视频均约 59 秒，保留原有配音和字幕。封面、预览动图和快速上手指南已同步更新。已有用户无需重新安装。
+
+### Downloads
+
+- [中文视频 (MP4)](https://github.com/chaocai2001/super-memory/releases/download/v0.4.2/super-memory-quick-start.mp4) · [中文字幕 (SRT)](https://github.com/chaocai2001/super-memory/releases/download/v0.4.2/super-memory-quick-start.zh-CN.srt)
+- [English video (MP4)](https://github.com/chaocai2001/super-memory/releases/download/v0.4.2/super-memory-quick-start-en.mp4) · [English subtitles (SRT)](https://github.com/chaocai2001/super-memory/releases/download/v0.4.2/super-memory-quick-start-en.srt)
+
+[完整变更](https://github.com/chaocai2001/super-memory/compare/v0.4.1...v0.4.2)
+
 ## [0.4.1] - 2027-01-01
 
 [中文快速上手](https://github.com/chaocai2001/super-memory/blob/v0.4.1/QUICKSTART.zh-CN.md) · [English Quick Start](https://github.com/chaocai2001/super-memory/blob/v0.4.1/QUICKSTART.md)
