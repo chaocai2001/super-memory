@@ -2,16 +2,14 @@
 
 [English](QUICKSTART.md) · **简体中文** · [技术说明](README.zh-CN.md)
 
-> **Super Memory 会定时自动形成记忆，无需手动触发。**
->
-> 装好并启用定时任务后，照常和 Agent 工作就行。你不用说「记住」，也不用在每次对话结束时要求它总结。
+> **换个编程助手，也能用上之前定好的项目规则。** Super Memory 会定时整理对话，让已接入的助手在新会话中查到相关约定。
 
 <p align="center">
-  <video controls playsinline preload="none" width="800" poster="promo/super-memory-quick-start.png" src="promo/super-memory-quick-start.mp4" aria-label="Super Memory 中文快速上手，演示自动记忆、文档蒸馏和记忆分享">
-    <a href="promo/super-memory-quick-start.mp4"><img src="promo/super-memory-quick-start.gif" width="800" alt="Super Memory 中文快速上手，演示自动记忆、文档蒸馏和记忆分享"></a>
+  <video controls playsinline preload="none" width="800" poster="promo/super-memory-quick-start.png" src="promo/super-memory-quick-start.mp4" aria-label="Super Memory 中文快速上手，演示如何用上周的退款规则补充测试、提炼文档和按指令删除分享稿中的敏感信息">
+    <a href="promo/super-memory-quick-start.mp4"><img src="promo/super-memory-quick-start.gif" width="800" alt="Super Memory 中文快速上手，演示如何用上周的退款规则补充测试、提炼文档和按指令删除分享稿中的敏感信息"></a>
   </video>
 </p>
-<p align="center"><a href="promo/super-memory-quick-start.mp4">▶ 播放有声视频 · 1 分 46 秒</a> · <a href="promo/super-memory-quick-start.zh-CN.srt">中文字幕 (SRT)</a></p>
+<p align="center"><a href="promo/super-memory-quick-start.mp4">▶ 播放有声视频 · 59 秒</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.1/super-memory-quick-start.mp4">下载视频 (MP4)</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.1/super-memory-quick-start.zh-CN.srt">中文字幕 (SRT)</a></p>
 
 默认每 **5 分钟**检查一次。会话连续 **10 分钟**没有新消息后，后台会分批提炼项目约定、技术决策和排错经验，存入记忆库。这个过程叫「蒸馏」。下次遇到相关任务，Agent 会自动查找这些记忆。
 
@@ -29,15 +27,20 @@
 
 ## 2. 日常使用
 
-比如，今天你和 Agent 讨论后决定把项目的提交说明统一改成中文。即使没说「记住」，后台也会自动整理这次讨论。明天新开会话，让 Agent 写提交说明时，它会自动查找相关约定。
+视频里的团队约定，全额退款时，优惠券退回账户，原到期日不变。上周，小林和 Codex 讨论了这两条规则。今天，他在同一个项目里换用 Claude Code，只说了句「帮我写全额退款的测试」。
 
-**以下操作都可选。** 如果希望某条约定立刻写入，才需要特意说「记住」。
+**小林没有再提优惠券。** 助手从上周的笔记里找到了这两条规则，为一张原定 6 月 30 日到期的优惠券补上两项检查。
+
+- 全额退款后，优惠券是否退回了用户账户？
+- 退回后，到期日是否仍为 6 月 30 日？
+
+**以下操作都可选。** 想让某条约定立即生效，可以直接告诉助手。
 
 | 想做什么 | 发给 Agent |
 |---|---|
-| 立即记住 | 记住，这个项目的提交说明统一用中文。 |
-| 找回记忆 | 这个项目的提交说明用什么语言？ |
-| 纠正记忆 | 提交说明改用英文了，请更新这个项目的记忆。 |
+| 立即记住 | 记住，本项目全额退款时，优惠券退回账户，原到期日不变。 |
+| 找回记忆 | 全额退款后，优惠券的到期日怎么算？请标明来源。 |
+| 纠正记忆 | 退款规则有变。只退回未过期的优惠券，到期日不变，请更新记忆。 |
 | 查看记忆 | 用文本编辑器打开我的记忆库首页。 |
 | 查看关系图谱 | 用 Obsidian 打开我的记忆库。 |
 | 更新版本 | 帮我更新 Super Memory，保留已有记忆、配置和本地修改。 |
@@ -57,21 +60,24 @@
 
 **你可以分享自己选定的经验，也可以使用别人分享的记忆。** 个人记忆不会自动上传到共享仓库。请把示例地址换成实际的 Git 仓库地址。
 
-**分享给别人**。小林想把排查支付回调重复的经验分享给朋友。他准备好一个自己有写入权限的个人共享库，然后发给 Agent 这段话。
+**分享给别人**。小林想把退款规则分享给同事。Super Memory 会按指令自动从分享稿中删除订单号等敏感信息，保留本地原文。小林核对目标地址和完整改动，确认后助手才会发布。
+
+准备好有写入权限的个人共享库后，可以这样告诉助手。
 
 ```text
-把我排查支付回调重复的经验分享到我的个人共享库
+只把全额退款时的优惠券处理规则分享到我的个人共享库
 git@github.com:example/lin-notes.git。
-去掉敏感信息，给我看目标地址和完整改动，等我确认后再提交和推送。
+请从分享稿中删除订单号等敏感信息，保留本地原文。
+给我看目标地址和完整改动，等我确认后再提交和推送。
 ```
 
-发布后，把仓库地址发给有读取权限的朋友。如果目标是团队仓库，请让 Agent 在确认后发起评审。
+发布后，把仓库地址发给有读取权限的同事。如果目标是团队仓库，请让 Agent 在确认后发起评审。
 
 **使用别人的记忆**。拿到小林的地址后，在你需要这些经验的项目里说：
 
 ```text
 订阅小林的共享库 git@github.com:example/lin-notes.git，关联当前项目。
-支付回调重复时，我应该先查什么？请标明来源。
+全额退款后，优惠券怎么处理？请标明来源。
 ```
 
 以后可以说「列出我的订阅」「同步所有订阅」或「退订这个库，保留本地副本」。

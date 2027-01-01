@@ -6,6 +6,25 @@
 
 ## [Unreleased]
 
+## [0.4.1] - 2027-01-01
+
+[中文快速上手](https://github.com/chaocai2001/super-memory/blob/v0.4.1/QUICKSTART.zh-CN.md) · [English Quick Start](https://github.com/chaocai2001/super-memory/blob/v0.4.1/QUICKSTART.md)
+
+### 快速上手视频与示例
+
+- 中英文视频均约 59 秒，分为 8 个章节，配有男声旁白和字幕。片尾直接提示查看项目中的 Quick Start，移除了独立的扫码页面。
+- 同一个退款案例贯穿两版指南。换用编程助手后，只需提出全额退款的测试需求，新助手就能根据已有笔记补上退回优惠券和保留原到期日两项检查。
+- 分享演示展示了如何按指令自动删除分享稿中的订单号，保留本地原文，并在用户核对目标和改动、确认发布后供同事订阅。
+
+本次更新仅涉及视频和文档，已有用户无需重新安装。
+
+### Downloads
+
+- [中文视频 (MP4)](https://github.com/chaocai2001/super-memory/releases/download/v0.4.1/super-memory-quick-start.mp4) · [中文字幕 (SRT)](https://github.com/chaocai2001/super-memory/releases/download/v0.4.1/super-memory-quick-start.zh-CN.srt)
+- [English video (MP4)](https://github.com/chaocai2001/super-memory/releases/download/v0.4.1/super-memory-quick-start-en.mp4) · [English subtitles (SRT)](https://github.com/chaocai2001/super-memory/releases/download/v0.4.1/super-memory-quick-start-en.srt)
+
+[完整变更](https://github.com/chaocai2001/super-memory/compare/v0.4.0...v0.4.1)
+
 ## [0.4.0] - 2027-01-01
 
 [中文快速上手](https://github.com/chaocai2001/super-memory/blob/v0.4.0/QUICKSTART.zh-CN.md) · [English Quick Start](https://github.com/chaocai2001/super-memory/blob/v0.4.0/QUICKSTART.md)

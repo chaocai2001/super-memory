@@ -7,15 +7,15 @@
 本 README 供 Coding Agent 查阅安装步骤、命令和故障排查细节。
 
 <p align="center">
-  <video controls playsinline preload="none" width="800" poster="promo/super-memory-quick-start.png" src="promo/super-memory-quick-start.mp4" aria-label="Super Memory 中文快速上手，演示自动记忆、文档蒸馏和记忆分享">
-    <a href="promo/super-memory-quick-start.mp4"><img src="promo/super-memory-quick-start.gif" width="800" alt="Super Memory 中文快速上手，演示自动记忆、文档蒸馏和记忆分享"></a>
+  <video controls playsinline preload="none" width="800" poster="promo/super-memory-quick-start.png" src="promo/super-memory-quick-start.mp4" aria-label="Super Memory 中文快速上手，演示如何用上周的退款规则补充测试、提炼文档和按指令删除分享稿中的敏感信息">
+    <a href="promo/super-memory-quick-start.mp4"><img src="promo/super-memory-quick-start.gif" width="800" alt="Super Memory 中文快速上手，演示如何用上周的退款规则补充测试、提炼文档和按指令删除分享稿中的敏感信息"></a>
   </video>
 </p>
-<p align="center"><a href="promo/super-memory-quick-start.mp4">▶ 播放有声视频 · 1 分 46 秒</a> · <a href="promo/super-memory-quick-start.zh-CN.srt">中文字幕 (SRT)</a></p>
+<p align="center"><a href="promo/super-memory-quick-start.mp4">▶ 播放有声视频 · 59 秒</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.1/super-memory-quick-start.mp4">下载视频 (MP4)</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.1/super-memory-quick-start.zh-CN.srt">中文字幕 (SRT)</a></p>
 
 [30 秒简介](promo/super-memory-30s.mp4) · [查看动图](promo/super-memory-30s.gif)
 
-**v0.4.0** 新增 macOS 上的 Obsidian 自动接入和[中英文快速上手视频与示例](QUICKSTART.zh-CN.md)。[变更记录](CHANGELOG.md)
+**v0.4.1** 更新了[中英文快速上手视频](QUICKSTART.zh-CN.md)。用 59 秒看新助手如何根据上周的退款规则补全测试。[变更记录](CHANGELOG.md)
 
 **每次开新会话，你的 AI agent 就失忆一次；换个 harness，记忆直接归零；而平台内置的记忆，你又看不见、改不了、带不走。**
 
@@ -213,7 +213,7 @@ git@gitlab.company.com:memory/chaocai.git。
 与仓库现有内容比较，只补充新结论，保留其他人的修改。先给我看差异。
 ```
 
-Agent 使用 Git 在独立目录里整理和脱敏，保留本地个人库原样。没有新内容就不提交。确认后，个人共享库可直推默认分支，团队库走独立分支和 Pull Request / Merge Request。**个人记忆不会自动上传。** 分享无需先订阅。Git 提交会记录作者姓名和邮箱，分享前请核对提交身份。
+Agent 在独立目录中整理分享稿，按指令自动删除其中的敏感信息，保留本地个人库原样。发布前请核对目标地址和完整改动。没有新内容就不提交。确认后，个人共享库可直推默认分支，团队库走独立分支和 Pull Request / Merge Request。**个人记忆不会自动上传。** 分享无需先订阅。Git 提交会记录作者姓名和邮箱，分享前请核对提交身份。
 
 ### 订阅他人的记忆（Subscribe）
 

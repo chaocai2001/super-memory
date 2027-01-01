@@ -1,103 +1,95 @@
 1
-00:00:00,400 --> 00:00:03,262
-Do you have to say “remember this” after every chat?
+00:00:00,180 --> 00:00:03,550
+Last week, the team settled on two refund rules.
 
 2
-00:00:03,422 --> 00:00:06,216
-With Super Memory, it happens automatically.
+00:00:03,590 --> 00:00:06,000
+A full refund restores the coupon
 
 3
-00:00:07,150 --> 00:00:10,919
-Copy the install request from the Quick Start into your coding agent.
+00:00:06,040 --> 00:00:08,420
+and keeps its original expiration date.
 
 4
-00:00:11,079 --> 00:00:15,018
-Ask it to connect your agents and turn on scheduled memory updates.
+00:00:08,785 --> 00:00:10,715
+Today, Lin switches coding agents
 
 5
-00:00:15,178 --> 00:00:19,878
-You can skip the initial batch of older chats. Regular updates will still run.
+00:00:10,755 --> 00:00:13,035
+and asks for tests for full refunds.
 
 6
-00:00:20,817 --> 00:00:24,715
-On Monday, you decide to tag bug fixes in your commit messages.
+00:00:13,075 --> 00:00:14,735
+He never mentions coupons.
 
 7
-00:00:24,875 --> 00:00:26,844
-That's it. Just keep working.
+00:00:14,775 --> 00:00:16,655
+The new agent finds last week’s rules
 
 8
-00:00:27,775 --> 00:00:31,401
-Every five minutes, Super Memory checks for idle chats.
+00:00:16,695 --> 00:00:18,425
+and adds both checks automatically.
 
 9
-00:00:31,561 --> 00:00:35,428
-After ten minutes of inactivity, a chat is ready to process.
+00:00:18,785 --> 00:00:20,385
+That’s Super Memory.
 
 10
-00:00:35,588 --> 00:00:40,443
-Your agent saves useful decisions in a local wiki. We call this distillation.
+00:00:20,425 --> 00:00:24,155
+To install it, paste the Quick Start prompt into your coding agent.
 
 11
-00:00:41,358 --> 00:00:45,167
-On Tuesday, open the same project in a different coding agent.
+00:00:24,535 --> 00:00:27,385
+By default, it checks your chats every five minutes.
 
 12
-00:00:45,327 --> 00:00:47,886
-Ask it to write a commit message for your fix.
+00:00:27,425 --> 00:00:31,405
+After ten minutes of inactivity, it turns key decisions into notes.
 
 13
-00:00:48,046 --> 00:00:51,384
-It looks up Monday's decision and adds the tag automatically.
+00:00:31,795 --> 00:00:33,775
+Your notes stay on your computer.
 
 14
-00:00:52,317 --> 00:00:55,575
-What if you change the rule and need it to take effect right now?
+00:00:33,815 --> 00:00:35,545
+Open them in any text editor.
 
 15
-00:00:55,735 --> 00:00:57,754
-That's when you can say “remember this.”
+00:00:36,118 --> 00:00:37,818
+It works with documents, too.
 
 16
-00:00:57,914 --> 00:01:02,124
-Read the notes in any text editor, or explore their connections in Obsidian.
+00:00:37,858 --> 00:00:39,118
+Give it a release guide,
 
 17
-00:01:03,067 --> 00:01:07,480
-You can also turn a document into memory. Give your agent a release guide.
+00:00:39,158 --> 00:00:41,278
+and you get a checklist that cites the source.
 
 18
-00:01:07,640 --> 00:01:12,830
-Ask it to extract the checklist, cite the source, and save it in your personal wiki.
+00:00:41,638 --> 00:00:44,398
+Lin asks Super Memory to leave out the order number.
 
 19
-00:01:13,775 --> 00:01:15,492
-You choose which notes to share.
+00:00:44,438 --> 00:00:47,108
+It automatically removes it from the shared copy
 
 20
-00:01:15,652 --> 00:01:20,621
-Lin picks one lesson about duplicate payment callbacks and removes sensitive details.
+00:00:47,148 --> 00:00:49,268
+and waits for his approval before publishing.
 
 21
-00:01:20,781 --> 00:01:24,964
-After reviewing the changes, Lin publishes the note and sends you the link.
+00:00:49,628 --> 00:00:51,178
+Once a teammate subscribes,
 
 22
-00:01:25,900 --> 00:01:28,780
-You can use notes that other people share, too.
+00:00:51,218 --> 00:00:52,698
+they can find both rules
 
 23
-00:01:28,940 --> 00:01:32,830
-Ask your agent to subscribe to Lin's repository for this project.
+00:00:52,738 --> 00:00:54,068
+and see where they came from.
 
 24
-00:01:32,990 --> 00:01:37,658
-When a payment callback repeats, you can find Lin's advice and check the source.
-
-25
-00:01:38,608 --> 00:01:40,179
-Get back to your project.
-
-26
-00:01:40,339 --> 00:01:44,164
-Super Memory keeps track of the decisions you'll need next time.
+00:00:54,545 --> 00:00:58,515
+For setup and usage, see the project’s Quick Start guide.

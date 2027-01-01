@@ -2,16 +2,14 @@
 
 **English** · [简体中文](QUICKSTART.zh-CN.md) · [Technical reference](README.md)
 
-> **Super Memory turns conversations into memory automatically.**
->
-> Once scheduled updates are on, keep working as usual. You can finish a chat without asking your agent to remember or summarize it.
+> **Super Memory automatically turns conversations into notes on a schedule.** Switch to another connected coding agent and it can pick up the same project conventions.
 
 <p align="center">
-  <video controls playsinline preload="none" width="800" poster="promo/super-memory-quick-start-en.png" src="promo/super-memory-quick-start-en.mp4" aria-label="Super Memory Quick Start in English. Automatic recall, document distillation and sharing.">
-    <a href="promo/super-memory-quick-start-en.mp4"><img src="promo/super-memory-quick-start-en.gif" width="800" alt="Super Memory Quick Start in English. Automatic recall, document distillation and sharing."></a>
+  <video controls playsinline preload="none" width="800" poster="promo/super-memory-quick-start-en.png" src="promo/super-memory-quick-start-en.mp4" aria-label="Super Memory Quick Start in English. A new agent tests saved refund rules, creates a release checklist and removes an order number from a shared note on request.">
+    <a href="promo/super-memory-quick-start-en.mp4"><img src="promo/super-memory-quick-start-en.gif" width="800" alt="Super Memory Quick Start in English. A new agent tests saved refund rules, creates a release checklist and removes an order number from a shared note on request."></a>
   </video>
 </p>
-<p align="center"><a href="promo/super-memory-quick-start-en.mp4">▶ Watch with sound · 1 min 46 sec</a> · <a href="promo/super-memory-quick-start-en.srt">English subtitles (SRT)</a></p>
+<p align="center"><a href="promo/super-memory-quick-start-en.mp4">▶ Watch with sound · 59 sec</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.1/super-memory-quick-start-en.mp4">Download video (MP4)</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.1/super-memory-quick-start-en.srt">English subtitles (SRT)</a></p>
 
 By default, Super Memory checks every **5 minutes**. After **10 minutes** without new messages, a chat is ready for processing. Your agent extracts useful decisions, conventions and fixes into a local wiki. This is called *distillation*. Future chats automatically look up relevant notes.
 
@@ -29,15 +27,20 @@ Show me where my wiki lives and ask whether to process older chats.
 
 ## 2. Work as usual
 
-On Monday you decide to start bug fix commits with `[fix]`. On Tuesday you open the same project in another connected agent and ask for a commit message. The agent can recall Monday’s decision and write `[fix] Ignore duplicate payment callbacks`.
+In the video, Lin and Codex discuss two rules for full refunds. The customer gets the coupon back, and the original expiration date stays the same. A week later, Lin opens the same project in Claude Code and asks, “Write tests for full refunds.”
+
+**Lin never mentions coupons.** The new agent finds the earlier note and adds two checks for a coupon that expires on June 30.
+
+- Does the coupon return to the customer’s account after a full refund?
+- Does it still expire on June 30?
 
 Use these optional prompts when you want to check something or save a change immediately.
 
 | Goal | Ask your agent |
 |---|---|
-| Save a rule now | Remember to start bug fix commits in this project with `[fix]`. |
-| Check a decision | What tag do we use for bug fix commits in this project? |
-| Correct a note | We switched from `[fix]` to `[bug]`. Update the project note. |
+| Save a rule now | Remember that a full refund restores the coupon with its original expiration date. |
+| Check a decision | When does a restored coupon expire? Cite the source. |
+| Correct a note | Update the refund rule. Restore only unexpired coupons and keep their original expiration dates. |
 | Read the notes | Open my memory wiki’s index in a text editor. |
 | Explore connections | Open my memory wiki in Obsidian. |
 | Update Super Memory | Update Super Memory and keep my notes, settings and local edits. |
@@ -58,12 +61,13 @@ Show me what you saved.
 
 **You choose which notes to publish.** Super Memory never uploads your personal wiki to a shared repository automatically. Replace the example Git address with the one you want to use.
 
-**Share a lesson.** Lin wants to share a fix for duplicate payment callbacks with a friend. With a personal sharing repository ready, Lin asks the agent to prepare a draft.
+**Share a lesson.** Lin wants to share the refund rules with a teammate. At Lin’s request, Super Memory automatically removes the order number from the draft and leaves the original note intact. Lin reviews the destination and all changes before approving publication.
 
 ```text
-Share my notes on duplicate payment callbacks in my personal repository
+Share only the coupon rules for full refunds in my personal repository
 git@github.com:example/lin-notes.git.
-Remove sensitive details. Show me the destination and the full diff.
+Remove the order number and other sensitive details from the draft. Keep the original note intact.
+Show me the destination and the full diff.
 Wait for my approval before committing or pushing.
 ```
 
@@ -73,7 +77,7 @@ Once published, send the link to anyone who has read access. For a team reposito
 
 ```text
 Subscribe to git@github.com:example/lin-notes.git for this project.
-What should I check first if a payment callback repeats? Cite the source.
+What happens to a coupon after a full refund? Cite the source.
 ```
 
 Later you can ask to “list my subscriptions,” “sync all subscriptions” or “unsubscribe from this repository and keep the local copy.”

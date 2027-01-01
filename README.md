@@ -7,15 +7,15 @@
 This README covers installation, configuration and troubleshooting for coding agents.
 
 <p align="center">
-  <video controls playsinline preload="none" width="800" poster="promo/super-memory-quick-start-en.png" src="promo/super-memory-quick-start-en.mp4" aria-label="Super Memory Quick Start in English. Automatic recall, document distillation and sharing.">
-    <a href="promo/super-memory-quick-start-en.mp4"><img src="promo/super-memory-quick-start-en.gif" width="800" alt="Super Memory Quick Start in English. Automatic recall, document distillation and sharing."></a>
+  <video controls playsinline preload="none" width="800" poster="promo/super-memory-quick-start-en.png" src="promo/super-memory-quick-start-en.mp4" aria-label="Super Memory Quick Start in English. A new agent tests saved refund rules, creates a release checklist and removes an order number from a shared note on request.">
+    <a href="promo/super-memory-quick-start-en.mp4"><img src="promo/super-memory-quick-start-en.gif" width="800" alt="Super Memory Quick Start in English. A new agent tests saved refund rules, creates a release checklist and removes an order number from a shared note on request."></a>
   </video>
 </p>
-<p align="center"><a href="promo/super-memory-quick-start-en.mp4">▶ Watch with sound · 1 min 46 sec</a> · <a href="promo/super-memory-quick-start-en.srt">English subtitles (SRT)</a></p>
+<p align="center"><a href="promo/super-memory-quick-start-en.mp4">▶ Watch with sound · 59 sec</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.1/super-memory-quick-start-en.mp4">Download video (MP4)</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.1/super-memory-quick-start-en.srt">English subtitles (SRT)</a></p>
 
 [30-second overview](promo/super-memory-30s-en.mp4) · [Animated preview](promo/super-memory-30s-en.gif)
 
-**v0.4.0** adds Obsidian setup on macOS and [Quick Start videos and prompts](QUICKSTART.md) in English and Chinese. [Changelog](CHANGELOG.md)
+**v0.4.1** updates the [Quick Start videos](QUICKSTART.md) in English and Chinese. The 59-second demo shows how a new agent uses last week’s refund rules to write tests. [Changelog](CHANGELOG.md)
 
 **Every new session, your AI agent forgets everything. Switch harnesses, and your memory resets to zero. And platform-built-in memory? You can't see it, edit it, or take it with you.**
 
@@ -216,7 +216,7 @@ at git@gitlab.company.com:memory/chaocai.git. Compare them with the existing pag
 Only add new findings, preserve other contributors' edits, and show me the diff first.
 ```
 
-The agent uses Git in a separate directory to prepare sanitized pages. Your personal wiki stays intact. If nothing changed, it skips the commit. After confirmation, the agent can push to your personal repository's default branch. Team changes go through a separate branch and a pull or merge request. **Personal notes are never uploaded automatically.** You can share without subscribing. Check your Git author name and email before sharing, as both appear in the commit.
+The agent prepares a copy in a separate directory and automatically removes the sensitive details you specify. Your personal wiki stays intact. Review the destination and the full diff before approving publication. If nothing changed, it skips the commit. After confirmation, the agent can push to your personal repository's default branch. Team changes go through a separate branch and a pull or merge request. **Personal notes are never uploaded automatically.** You can share without subscribing. Check your Git author name and email before sharing, as both appear in the commit.
 
 ### Subscribe a project to shared notes
 
