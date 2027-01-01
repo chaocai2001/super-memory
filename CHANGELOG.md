@@ -6,6 +6,26 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
+[中文快速上手](https://github.com/chaocai2001/super-memory/blob/v0.4.0/QUICKSTART.zh-CN.md) · [English Quick Start](https://github.com/chaocai2001/super-memory/blob/v0.4.0/QUICKSTART.md)
+
+### 快速上手
+
+- 中英文指南和视频演示自动蒸馏、跨会话召回、从外部文档提炼经验，以及如何分享选定的笔记和订阅他人的记忆。两版视频均含配音、字幕和 10 个章节。
+- 启用定时任务后，后台会自动整理已静默的会话。日常使用无需手动触发，首次批量整理历史会话可跳过。
+
+### Obsidian 接入
+
+- 在 macOS 上让 Agent 按项目文档安装时，默认复用已有的 Obsidian，缺少时自动安装，随后关联个人 Wiki。手动安装可用 `./install.sh --with-obsidian`。
+- 新增 `supermemory obsidian setup`、`status` 和 `open` 子命令。首次登记前检查应用是否退出，修改已有仓库配置前创建备份。个人记忆仍保存为本地 Markdown 文件，可用任意文本编辑器阅读。
+
+### 升级与下载
+
+已有用户请更新源码并运行 `./install.sh` 刷新客户端接入。需要关联 Obsidian 时，在安装目录运行 `.venv/bin/supermemory obsidian setup`。安装脚本和客户端模板见源码包，Python 命令行安装包需要 Python 3.11 或更高版本。
+
+[中文视频](https://github.com/chaocai2001/super-memory/releases/download/v0.4.0/super-memory-quick-start.mp4) · [English video](https://github.com/chaocai2001/super-memory/releases/download/v0.4.0/super-memory-quick-start-en.mp4) · [完整变更](https://github.com/chaocai2001/super-memory/compare/v0.3.1...v0.4.0)
+
 ## [0.3.1] - 2026-12-31
 
 ### 记忆分享与订阅

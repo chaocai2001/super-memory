@@ -5,6 +5,7 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PYTHON="${PYTHON:-python3}"
 WITH_LAUNCHD=1
+WITH_OBSIDIAN=0
 CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 OPENCODE_CONFIG_HOME="${OPENCODE_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}"
 KIMI_CODE_HOME="${KIMI_CODE_HOME:-$HOME/.kimi-code}"
@@ -16,6 +17,7 @@ while [[ $# -gt 0 ]]; do
     shift
     case "$arg" in
         --no-launchd) WITH_LAUNCHD=0 ;;
+        --with-obsidian) WITH_OBSIDIAN=1 ;;
         --harness|--harness=*)
             if [[ "$arg" == --harness ]]; then
                 if [[ $# -eq 0 ]]; then echo "--harness requires a value" >&2; exit 2; fi
@@ -29,7 +31,8 @@ while [[ $# -gt 0 ]]; do
                 *) echo "unknown harness: $harness（可选 codex|opencode|kimi|claude|all）" >&2; exit 2 ;;
             esac ;;
         -h|--help)
-            echo "usage: ./install.sh [--no-launchd] [--harness codex|opencode|kimi|claude|all]"
+            echo "usage: ./install.sh [--no-launchd] [--with-obsidian] [--harness codex|opencode|kimi|claude|all]"
+            echo "  --with-obsidian macOS 上关联并打开个人记忆库，缺少 Obsidian 时自动安装"
             echo "  --no-launchd    只安装 CLI 与 harness 集成，不注册定时消化任务"
             echo "  --harness       安装目标 harness，可重复传；缺省 all = 对本机检测到的 harness 全部安装"
             exit 0 ;;
@@ -201,3 +204,11 @@ cat <<EOF
   - 口令触发: 在 harness 里说「消化积压」「沉淀记忆」「记住: ...」
   - 卸载: $REPO_DIR/uninstall.sh
 EOF
+
+if [[ "$WITH_OBSIDIAN" -eq 1 ]]; then
+    step "配置 Obsidian 记忆可视化"
+    "$SM" obsidian setup || echo "警告: Obsidian 未配置完成，可稍后重试。Super-Memory 已安装。" >&2
+    "$SM" obsidian status || echo "警告: 无法核对 Obsidian 配置。" >&2
+elif [[ "$(uname)" == "Darwin" ]]; then
+    printf '  - 可选：开启记忆可视化（缺少 Obsidian 时自动安装）: "%s" obsidian setup\n' "$SM"
+fi

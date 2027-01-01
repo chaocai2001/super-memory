@@ -206,7 +206,7 @@ class WikiStore:
             self.rebuild_index()
         return applied
 
-    def rebuild_index(self) -> None:
+    def render_index(self) -> str:
         pages = self.list_pages()
         lines = ["# Memory Wiki Index", ""]
         if not pages:
@@ -215,8 +215,11 @@ class WikiStore:
             summary = f" — {p.summary}" if p.summary else ""
             lines.append(f"- [[{p.slug}]]{summary} (updated {p.updated})")
         lines.append("")
+        return "\n".join(lines)
+
+    def rebuild_index(self) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
-        self.index_path.write_text("\n".join(lines))
+        self.index_path.write_text(self.render_index())
 
     def index_summary(self) -> str:
         pages = self.list_pages()

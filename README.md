@@ -2,14 +2,20 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-**v0.3.1** lets you [share selected notes and subscribe projects to Git wikis](#team-memory-optional). Review the full diff before publishing. [Changelog](CHANGELOG.md)
+**[Quick Start](QUICKSTART.md)** · Copy a prompt to install Super Memory, try automatic recall or share a note.
+
+This README covers installation, configuration and troubleshooting for coding agents.
 
 <p align="center">
-  <a href="promo/super-memory-30s-en.mp4">
-    <img src="promo/super-memory-30s-en.gif" alt="Super Memory demo: save a project convention in Codex and recall it in a new Claude Code session" width="800">
-  </a>
+  <video controls playsinline preload="none" width="800" poster="promo/super-memory-quick-start-en.png" src="promo/super-memory-quick-start-en.mp4" aria-label="Super Memory Quick Start in English. Automatic recall, document distillation and sharing.">
+    <a href="promo/super-memory-quick-start-en.mp4"><img src="promo/super-memory-quick-start-en.gif" width="800" alt="Super Memory Quick Start in English. Automatic recall, document distillation and sharing."></a>
+  </video>
 </p>
-<p align="center"><sub>Super Memory in 30 seconds: digest once, reuse across sessions and harnesses. The GIF autoplays, or <a href="promo/super-memory-30s-en.mp4">play the MP4 with audio</a>.</sub></p>
+<p align="center"><a href="promo/super-memory-quick-start-en.mp4">▶ Watch with sound · 1 min 46 sec</a> · <a href="promo/super-memory-quick-start-en.srt">English subtitles (SRT)</a></p>
+
+[30-second overview](promo/super-memory-30s-en.mp4) · [Animated preview](promo/super-memory-30s-en.gif)
+
+**v0.4.0** adds Obsidian setup on macOS and [Quick Start videos and prompts](QUICKSTART.md) in English and Chinese. [Changelog](CHANGELOG.md)
 
 **Every new session, your AI agent forgets everything. Switch harnesses, and your memory resets to zero. And platform-built-in memory? You can't see it, edit it, or take it with you.**
 
@@ -107,16 +113,17 @@ Explicit remember/correction: the main agent writes immediately without waiting 
 Send this sentence to your agent:
 
 ```text
-Install super-memory from https://github.com/chaocai2001/super-memory by following the project documentation. Set up the local integrations and scheduled memory distillation automatically, then ask whether I want to run initial memory distillation.
+Install super-memory from https://github.com/chaocai2001/super-memory by following the project documentation. Set up the local integrations and scheduled memory distillation automatically. On macOS install Obsidian if missing, reuse any existing installation and register ~/.super-memory/wiki as a local vault. Then ask whether I want to run initial memory distillation.
 ```
 
 <details>
 <summary>Agent instructions</summary>
 
 1. Check for Python >= 3.11. Prefer downloading and extracting [main.zip](https://github.com/chaocai2001/super-memory/archive/refs/heads/main.zip), which does not require Git; use Git when updating an existing repository. If the installation directory already exists, do not delete or overwrite it; ask the user first.
-2. Run `./install.sh` from the installation directory to install for every harness detected on the machine.
+2. On macOS, run `./install.sh --with-obsidian` by default without a separate Obsidian prompt. On Linux or if the user explicitly skips Obsidian, run `./install.sh`. Both commands install for every detected harness.
 3. The installer registers the launchd job on macOS: checks every 5 minutes, digests after 10 idle minutes, and catches up after login or wake. On Linux, ask for the user's consent before configuring periodic cron plus `@reboot` to run `scripts/digest.sh`. Verify the CLI with `.venv/bin/supermemory status` and confirm that the scheduled job is active.
 4. Loading the job may first run a regular catch-up capped at 5 sessions; large historical backfill still requires user confirmation. With confirmation, run `scripts/digest.sh --max-sessions 500`, check `~/.super-memory/digest.log`, and report the installation, scheduled-job, and initial-distillation results.
+5. On macOS, check the installer output for the Obsidian app path, `Registered: yes` and `Index: ready`. If first registration requires quitting Obsidian, ask the user to save their work and quit with ⌘Q, retry `.venv/bin/supermemory obsidian setup` and check `.venv/bin/supermemory obsidian status`. Report any unfinished steps separately and keep Super-Memory installed.
 
 </details>
 
@@ -168,6 +175,22 @@ Inspect memory directly from the terminal:
 .venv/bin/supermemory inject "SaaS" "订阅制"   # the exact memory block the agent would receive
 cat ~/.super-memory/wiki/index.md       # browse all memory pages (markdown; opens in Obsidian)
 ```
+
+### Browse memory in Obsidian (macOS)
+
+After agent installation, ask your agent to “open my memory wiki”. Existing users can ask to “set up Obsidian for my memory wiki”. You can also run these commands from the installation directory.
+
+```bash
+.venv/bin/supermemory obsidian setup    # Install if missing, register and open the wiki
+.venv/bin/supermemory obsidian status   # Check the app, wiki path, registration and index without changes
+.venv/bin/supermemory obsidian open     # Open the registered wiki's index
+```
+
+Agents use `./install.sh --with-obsidian` by default. Setup reuses an existing app or installs it via Homebrew. Without Homebrew, setup downloads the official DMG, verifies the SHA-256 published by Homebrew and checks the app with macOS Gatekeeper before installing to `~/Applications`. Manual `./install.sh` and regular updates skip Obsidian.
+
+Quit Obsidian with **⌘Q** before first registration. Setup registers the original personal wiki folder `~/.super-memory/wiki` as a local vault and creates `index.md` only if missing. It may be empty until the first distillation. Follow links from the index or press **⌘G** for Graph view. The agent's keyword recall works independently.
+
+Automatic registration depends on Obsidian 1.x's internal configuration format. Before changing an existing `~/Library/Application Support/obsidian/obsidian.json`, setup saves an `obsidian.json.*.bak` copy alongside it. If registration is unavailable, choose **Open folder as vault**, press **⌘⇧G** and enter `~/.super-memory/wiki`. For a custom wiki, pass `--wiki-dir "/your/path"` before `obsidian` on every invocation.
 
 ## Team memory (optional)
 
@@ -273,6 +296,7 @@ supermemory [--wiki-dir DIR] [--state-dir DIR] <command>
 | `inject <query>... [--max-chars N]` | Render the relevant-memory block for injection into a session (default 4000 chars); multiple query rephrasings (Chinese/English/synonyms) improve recall |
 | `search <query>... [-n N]` | Keyword search (English tokenize+stem, Chinese bigram+unigram); multiple queries supported |
 | `status` | Wiki size and digestion progress |
+| `obsidian setup` / `obsidian status` / `obsidian open` | Register, check or open the personal wiki on macOS |
 | `ingest [--dry-run] [--reprocess] [--source S]...` | Alternative: unattended batch distillation via an OpenAI-compatible API (LLM config: `SUPER_MEMORY_BASE_URL/API_KEY/MODEL` env vars first, then codex, opencode, or Kimi Code provider config). Kimi fallback only reads providers with an API key; OAuth users should use the Skill or `kimi -p` main path, which needs no extra API key. Claude Code's Anthropic-compatible configuration is not a fallback for this API path |
 
 The ops schema the agent produces and the wiki principles are documented in each harness's skill template (`codex/SKILL.md` / `opencode/SKILL.md` / `kimi/SKILL.md` / `claude/SKILL.md`).

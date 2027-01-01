@@ -13,6 +13,7 @@ from pathlib import Path
 
 from . import parser_claude, parser_codex, parser_kimi, parser_opencode, spaces
 from .distill import DistillError, distill, load_config, validate_ops
+from .obsidian import cmd_obsidian
 from .search import Hit, render_hits, render_spaces, search
 from .state import DEFAULT_STATE_DIR, State, StateError
 from .session_filter import is_rsi_checkpoint
@@ -637,6 +638,12 @@ def main(argv: list[str] | None = None) -> int:
 
     p_status = sub.add_parser("status", help="show wiki and ingest state")
     p_status.set_defaults(func=cmd_status)
+
+    p_obsidian = sub.add_parser("obsidian", help="browse the personal wiki in Obsidian (macOS)")
+    p_obsidian.add_argument("action", choices=("status", "setup", "open"),
+                            help="check status, install if missing and register/open the wiki, "
+                                 "or open an already registered wiki")
+    p_obsidian.set_defaults(func=cmd_obsidian)
 
     add = sub.add_parser("add", help="subscribe to a team Git wiki")
     add.add_argument("name")

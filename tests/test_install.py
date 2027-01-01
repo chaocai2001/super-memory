@@ -50,6 +50,28 @@ class InstallTests(unittest.TestCase):
             capture_output=True, text=True, timeout=10,
         )
 
+    def test_obsidian_setup_is_optional_and_failure_does_not_break_install(self):
+        cli = self.repo / ".venv/bin/supermemory"
+        cli.write_text('#!/bin/sh\necho "$@" >> "$HOME/calls"\n[ "$1" != obsidian ]\n')
+        args = ("--no-launchd", "--harness=claude")
+        result = self.run_script("install.sh", *args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("obsidian setup", result.stdout)
+        calls = self.home / "calls"
+        self.assertNotIn("obsidian", calls.read_text())
+        result = self.run_script("install.sh", *args, "--with-obsidian")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls.read_text().count("obsidian setup"), 1)
+        self.assertTrue(calls.read_text().endswith("obsidian setup\nobsidian status\n"))
+        self.assertIn("Obsidian 未配置完成", result.stderr)
+
+    def test_agent_install_includes_obsidian_but_updates_skip_it(self):
+        for doc in ("README.md", "README.zh-CN.md"):
+            instructions, rest = (PROJECT / doc).read_text().split("</details>", 1)
+            self.assertIn("./install.sh --with-obsidian", instructions)
+            self.assertIn("~/.super-memory/wiki", instructions)
+            self.assertNotIn("--with-obsidian", rest.split("```text", 1)[1].split("```", 1)[0])
+
     def test_mixed_selector_forms_and_custom_launchd_profile(self):
         installed = self.run_script("install.sh", "--harness", "codex", "--harness=kimi")
         self.assertEqual(installed.returncode, 0, installed.stderr)
@@ -76,6 +98,9 @@ class InstallTests(unittest.TestCase):
                         self.home / ".claude"):
             with self.subTest(profile=profile):
                 skill = (profile / "skills/super-memory/SKILL.md").read_text()
+                self.assertIn("./install.sh --with-obsidian", skill)
+                for action in ("status", "setup", "open"):
+                    self.assertIn(f'"$SM" obsidian {action}', skill)
                 workflow = skill.split("## 通过 Git 分享与订阅记忆", 1)[1].split("## 协议二", 1)[0]
                 workflows.add(workflow)
                 for step in ('--wiki-dir "$HOME/.super-memory/wiki"', "git clone", "worktree add -b",

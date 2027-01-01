@@ -2,14 +2,20 @@
 
 [English](README.md) · **简体中文**
 
-**v0.3.1** 支持[按主题分享个人记忆和按项目订阅 Git 知识库](#团队记忆可选)。发布前可预览完整变更，确认后再推送。[变更记录](CHANGELOG.md)
+**[Quick Start · 快速上手](QUICKSTART.zh-CN.md)** · 复制给 Coding Agent，完成安装、体验自动记忆和分享经验。
+
+本 README 供 Coding Agent 查阅安装步骤、命令和故障排查细节。
 
 <p align="center">
-  <a href="promo/super-memory-30s.mp4">
-    <img src="promo/super-memory-30s.gif" alt="super-memory 中文演示：Codex 写入项目约定，Claude Code 新会话自动召回" width="800">
-  </a>
+  <video controls playsinline preload="none" width="800" poster="promo/super-memory-quick-start.png" src="promo/super-memory-quick-start.mp4" aria-label="Super Memory 中文快速上手，演示自动记忆、文档蒸馏和记忆分享">
+    <a href="promo/super-memory-quick-start.mp4"><img src="promo/super-memory-quick-start.gif" width="800" alt="Super Memory 中文快速上手，演示自动记忆、文档蒸馏和记忆分享"></a>
+  </video>
 </p>
-<p align="center"><sub>30 秒看懂 super-memory：一次蒸馏，跨会话、跨 harness 复用。动图自动播放，或 <a href="promo/super-memory-30s.mp4">直接播放有声 MP4</a>。</sub></p>
+<p align="center"><a href="promo/super-memory-quick-start.mp4">▶ 播放有声视频 · 1 分 46 秒</a> · <a href="promo/super-memory-quick-start.zh-CN.srt">中文字幕 (SRT)</a></p>
+
+[30 秒简介](promo/super-memory-30s.mp4) · [查看动图](promo/super-memory-30s.gif)
+
+**v0.4.0** 新增 macOS 上的 Obsidian 自动接入和[中英文快速上手视频与示例](QUICKSTART.zh-CN.md)。[变更记录](CHANGELOG.md)
 
 **每次开新会话，你的 AI agent 就失忆一次；换个 harness，记忆直接归零；而平台内置的记忆，你又看不见、改不了、带不走。**
 
@@ -106,16 +112,17 @@ supermemory apply ──► ~/.super-memory/wiki/
 把下面这句话发给你的 agent：
 
 ```text
-请按项目文档安装 super-memory：https://github.com/chaocai2001/super-memory，自动完成本机接入和定时记忆蒸馏，并在安装后询问我是否进行首次记忆蒸馏。
+请按项目文档安装 super-memory：https://github.com/chaocai2001/super-memory，自动完成本机接入和定时记忆蒸馏。在 macOS 上自动安装缺少的 Obsidian，已有则直接复用，并将 ~/.super-memory/wiki 关联为本地仓库。安装后询问我是否进行首次记忆蒸馏。
 ```
 
 <details>
 <summary>Agent 执行细节</summary>
 
 1. 检查 Python >= 3.11。优先下载并解压 [main.zip](https://github.com/chaocai2001/super-memory/archive/refs/heads/main.zip)，无需 Git；需要更新现有仓库时再用 Git。安装目录已存在时，不要删除或覆盖，先询问用户。
-2. 在安装目录运行 `./install.sh`，自动为本机检测到的所有 harness 安装。
+2. 在安装目录中，macOS 默认运行 `./install.sh --with-obsidian`，无需单独询问是否安装 Obsidian。用户明确要求跳过 Obsidian 或使用 Linux 时运行 `./install.sh`。两种方式都会接入检测到的所有 harness。
 3. macOS 的 launchd 任务由安装脚本自动注册：每 5 分钟检查，静默 10 分钟后消化，登录与睡眠唤醒后补跑。Linux 经用户确认后用周期 cron + `@reboot` 执行 `scripts/digest.sh`。运行 `.venv/bin/supermemory status` 验证 CLI，并检查定时任务是否已生效。
 4. 安装加载时可能先做一次最多 5 个会话的常规补跑；大规模首次回灌仍需询问用户。确认后运行 `scripts/digest.sh --max-sessions 500`，检查 `~/.super-memory/digest.log`，最后汇报安装、定时任务和首次蒸馏结果。
+5. 在 macOS 上核对安装输出中的 Obsidian 应用路径、`Registered: yes` 和 `Index: ready`。若首次关联时应用正在运行，请用户保存工作并按 ⌘Q 退出后重试 `.venv/bin/supermemory obsidian setup`，再执行 `.venv/bin/supermemory obsidian status`。单独报告未完成的步骤，保留已安装的 Super-Memory。
 
 </details>
 
@@ -167,6 +174,22 @@ cd super-memory
 .venv/bin/supermemory inject "SaaS" "订阅制"   # agent 实际会收到的记忆块
 cat ~/.super-memory/wiki/index.md       # 浏览全部记忆页（markdown，可直接用 Obsidian 打开）
 ```
+
+### 在 Obsidian 浏览记忆（macOS）
+
+通过 Agent 安装后，直接说「打开记忆库」即可。已有用户也可以说「开启记忆可视化」，或在安装目录运行下面的命令。
+
+```bash
+.venv/bin/supermemory obsidian setup    # 首次关联并请求打开首页，缺少应用时自动安装
+.venv/bin/supermemory obsidian status   # 只读检查应用、Wiki 路径、仓库登记和首页
+.venv/bin/supermemory obsidian open     # 打开已关联的首页
+```
+
+Agent 默认使用 `./install.sh --with-obsidian`。已有 Obsidian 时直接复用。缺少应用时优先通过 Homebrew 安装，没有 Homebrew 时自动下载官方 DMG，核对 Homebrew 公布的 SHA-256 并通过 macOS 安全检查后安装到 `~/Applications`。手动执行 `./install.sh` 或按更新流程操作会跳过 Obsidian。
+
+首次登记前请按 **⌘Q** 退出 Obsidian。`setup` 会把个人 Wiki 原目录 `~/.super-memory/wiki` 注册为本地仓库，仅在缺少 `index.md` 时生成首页。首次蒸馏前首页可能为空。打开首页后可点击双链浏览记忆，按 **⌘G** 查看关系图。图谱供人浏览，Agent 的关键词召回可独立工作。
+
+自动登记依赖 Obsidian 1.x 的内部配置格式。修改已有 `~/Library/Application Support/obsidian/obsidian.json` 前会在同目录创建 `obsidian.json.*.bak` 备份。若自动登记不可用，请在 Obsidian 选择「打开本地仓库」（Open folder as vault），按 **⌘⇧G** 输入 `~/.super-memory/wiki`。自定义路径可在子命令前加 `--wiki-dir "/你的路径"`，后续命令也要指定相同路径。
 
 ## 团队记忆（可选）
 
@@ -270,6 +293,7 @@ supermemory [--wiki-dir DIR] [--state-dir DIR] <command>
 | `inject <query>... [--max-chars N]` | 输出可注入会话的相关记忆块（默认 4000 字符）；query 可传多个改写（中英/同义词）提高召回 |
 | `search <query>... [-n N]` | 关键词检索（英文分词+词干、中文 bigram+unigram）；query 可传多个 |
 | `status` | wiki 规模与消化进度 |
+| `obsidian setup` / `obsidian status` / `obsidian open` | 在 macOS 上关联、检查或打开个人记忆库 |
 | `ingest [--dry-run] [--reprocess] [--source S]...` | 备选：调 OpenAI 兼容 API 的无人值守批量蒸馏（LLM 配置：`SUPER_MEMORY_BASE_URL/API_KEY/MODEL` 环境变量优先，缺省回落到 codex、opencode 或 Kimi Code 的 provider 配置）。Kimi Code 回落只读取带 API key 的 provider；OAuth 登录请使用 Skill 或 `kimi -p` 主路径，无需额外 API key。Claude Code 的 Anthropic 兼容配置不作为此 API 路径的回落来源 |
 
 agent 产出的 ops schema 与 wiki 原则详见各 harness 的 skill 模板（`codex/SKILL.md` / `opencode/SKILL.md` / `kimi/SKILL.md` / `claude/SKILL.md`）。
