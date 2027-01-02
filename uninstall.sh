@@ -57,13 +57,7 @@ fi
 
 step() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 
-remove_agents_block() {
-    local agents="$1"
-    if [[ -f "$agents" ]] && grep -q '<!-- super-memory:start -->' "$agents"; then
-        awk '/<!-- super-memory:start -->/{skip=1} /<!-- super-memory:end -->/{skip=0; next} !skip' "$agents" > "$agents.tmp"
-        mv "$agents.tmp" "$agents"
-    fi
-}
+source "$REPO_DIR/scripts/protocol.sh"
 
 # launchd 定时任务服务所有 harness，只在整体卸载（缺省 all）时移除
 if [[ $want_codex -eq 1 && $want_opencode -eq 1 && $want_kimi -eq 1 && $want_claude -eq 1 && "$(uname)" == "Darwin" ]]; then
@@ -75,7 +69,7 @@ fi
 if [[ $want_codex -eq 1 ]]; then
     step "移除 codex skill 与 AGENTS.md 协议块"
     rm -rf "$CODEX_HOME/skills/super-memory"
-    remove_agents_block "$CODEX_HOME/AGENTS.md"
+    update_protocol "$CODEX_HOME/AGENTS.md"
 
     PYBIN="$REPO_DIR/.venv/bin/python"
     [[ -x "$PYBIN" ]] || PYBIN="${PYTHON:-python3}"
@@ -88,19 +82,19 @@ fi
 if [[ $want_opencode -eq 1 ]]; then
     step "移除 opencode skill 与 AGENTS.md 协议块"
     rm -rf "$OPENCODE_CONFIG_HOME/skills/super-memory"
-    remove_agents_block "$OPENCODE_CONFIG_HOME/AGENTS.md"
+    update_protocol "$OPENCODE_CONFIG_HOME/AGENTS.md"
 fi
 
 if [[ $want_kimi -eq 1 ]]; then
     step "移除 Kimi Code skill 与 AGENTS.md 协议块"
     rm -rf "$KIMI_CODE_HOME/skills/super-memory"
-    remove_agents_block "$KIMI_CODE_HOME/AGENTS.md"
+    update_protocol "$KIMI_CODE_HOME/AGENTS.md"
 fi
 
 if [[ $want_claude -eq 1 ]]; then
     step "移除 Claude Code skill 与 CLAUDE.md 协议块"
     rm -rf "$CLAUDE_CONFIG_DIR/skills/super-memory"
-    remove_agents_block "$CLAUDE_CONFIG_DIR/CLAUDE.md"
+    update_protocol "$CLAUDE_CONFIG_DIR/CLAUDE.md"
 fi
 
 if [[ "$PURGE" -eq 1 ]]; then

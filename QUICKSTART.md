@@ -9,7 +9,7 @@
     <a href="promo/super-memory-quick-start-en.mp4"><img src="promo/super-memory-quick-start-en.gif" width="800" alt="Super Memory Quick Start in English. See how an agent uses saved rules to write tests, creates a release checklist and removes an order number on request before sharing memories."></a>
   </video>
 </p>
-<p align="center"><a href="promo/super-memory-quick-start-en.mp4">▶ Watch with sound · 59 sec</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.2/super-memory-quick-start-en.mp4">Download video (MP4)</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.2/super-memory-quick-start-en.srt">English subtitles (SRT)</a></p>
+<p align="center"><a href="promo/super-memory-quick-start-en.mp4">▶ Watch with sound · 59 sec</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.3/super-memory-quick-start-en.mp4">Download video (MP4)</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.3/super-memory-quick-start-en.srt">English subtitles (SRT)</a></p>
 
 By default, Super Memory checks every **5 minutes**. After **10 minutes** without new messages, a chat is ready for processing. Your agent extracts useful decisions, conventions and fixes into a local wiki. This is called *distillation*. Future chats automatically look up relevant notes.
 

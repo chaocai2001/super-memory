@@ -81,6 +81,8 @@ fi
 SM="$REPO_DIR/.venv/bin/supermemory"
 "$SM" --help >/dev/null
 
+source "$REPO_DIR/scripts/protocol.sh"
+
 # 2. codex 集成（skill + AGENTS.md 协议 + config.toml 沙箱放行）
 if [[ $want_codex -eq 1 ]]; then
     step "安装 codex skill 到 $CODEX_HOME/skills/super-memory/"
@@ -89,13 +91,7 @@ if [[ $want_codex -eq 1 ]]; then
 
     step "写入 $CODEX_HOME/AGENTS.md 记忆协议块"
     SNIPPET="$(sed "s|@SUPERMEMORY_CLI@|$SM|g" "$REPO_DIR/codex/AGENTS.snippet.md")"
-    AGENTS="$CODEX_HOME/AGENTS.md"
-    touch "$AGENTS"
-    if grep -q '<!-- super-memory:start -->' "$AGENTS"; then
-        awk '/<!-- super-memory:start -->/{skip=1} /<!-- super-memory:end -->/{skip=0; next} !skip' "$AGENTS" > "$AGENTS.tmp"
-        mv "$AGENTS.tmp" "$AGENTS"
-    fi
-    printf '\n%s\n' "$SNIPPET" >> "$AGENTS"
+    update_protocol "$CODEX_HOME/AGENTS.md" "$SNIPPET"
 
     # 幂等；避免记忆写入触发 auto_review 审批 503。失败不阻断安装
     step "配置 $CODEX_HOME/config.toml：沙箱直接可写 $HOME/.super-memory"
@@ -113,13 +109,7 @@ if [[ $want_opencode -eq 1 ]]; then
 
     step "写入 $OPENCODE_CONFIG_HOME/AGENTS.md 记忆协议块"
     SNIPPET="$(sed "s|@SUPERMEMORY_CLI@|$SM|g" "$REPO_DIR/opencode/AGENTS.snippet.md")"
-    AGENTS="$OPENCODE_CONFIG_HOME/AGENTS.md"
-    touch "$AGENTS"
-    if grep -q '<!-- super-memory:start -->' "$AGENTS"; then
-        awk '/<!-- super-memory:start -->/{skip=1} /<!-- super-memory:end -->/{skip=0; next} !skip' "$AGENTS" > "$AGENTS.tmp"
-        mv "$AGENTS.tmp" "$AGENTS"
-    fi
-    printf '\n%s\n' "$SNIPPET" >> "$AGENTS"
+    update_protocol "$OPENCODE_CONFIG_HOME/AGENTS.md" "$SNIPPET"
 fi
 
 # 4. Kimi Code 集成（skill + AGENTS.md 协议；无需 config 改动）
@@ -130,13 +120,7 @@ if [[ $want_kimi -eq 1 ]]; then
 
     step "写入 $KIMI_CODE_HOME/AGENTS.md 记忆协议块"
     SNIPPET="$(sed -e "s|@SUPERMEMORY_CLI@|$SM|g" -e "s|@KIMI_CODE_HOME@|$KIMI_CODE_HOME|g" "$REPO_DIR/kimi/AGENTS.snippet.md")"
-    AGENTS="$KIMI_CODE_HOME/AGENTS.md"
-    touch "$AGENTS"
-    if grep -q '<!-- super-memory:start -->' "$AGENTS"; then
-        awk '/<!-- super-memory:start -->/{skip=1} /<!-- super-memory:end -->/{skip=0; next} !skip' "$AGENTS" > "$AGENTS.tmp"
-        mv "$AGENTS.tmp" "$AGENTS"
-    fi
-    printf '\n%s\n' "$SNIPPET" >> "$AGENTS"
+    update_protocol "$KIMI_CODE_HOME/AGENTS.md" "$SNIPPET"
 fi
 
 # 5. Claude Code 集成（skill + CLAUDE.md 协议；无需 settings 改动）
@@ -147,13 +131,7 @@ if [[ $want_claude -eq 1 ]]; then
 
     step "写入 $CLAUDE_CONFIG_DIR/CLAUDE.md 记忆协议块"
     SNIPPET="$(sed -e "s|@SUPERMEMORY_CLI@|$SM|g" -e "s|@CLAUDE_CONFIG_DIR@|$CLAUDE_CONFIG_DIR|g" "$REPO_DIR/claude/CLAUDE.snippet.md")"
-    AGENTS="$CLAUDE_CONFIG_DIR/CLAUDE.md"
-    touch "$AGENTS"
-    if grep -q '<!-- super-memory:start -->' "$AGENTS"; then
-        awk '/<!-- super-memory:start -->/{skip=1} /<!-- super-memory:end -->/{skip=0; next} !skip' "$AGENTS" > "$AGENTS.tmp"
-        mv "$AGENTS.tmp" "$AGENTS"
-    fi
-    printf '\n%s\n' "$SNIPPET" >> "$AGENTS"
+    update_protocol "$CLAUDE_CONFIG_DIR/CLAUDE.md" "$SNIPPET"
 fi
 
 # 6. launchd 定时消化（仅 macOS）

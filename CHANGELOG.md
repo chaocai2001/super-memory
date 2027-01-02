@@ -6,6 +6,29 @@
 
 ## [Unreleased]
 
+## [0.4.3] - 2027-01-02
+
+[中文快速上手](https://github.com/chaocai2001/super-memory/blob/v0.4.3/QUICKSTART.zh-CN.md) · [English Quick Start](https://github.com/chaocai2001/super-memory/blob/v0.4.3/QUICKSTART.md)
+
+### 召回简报
+
+- Codex、OpenCode、Kimi Code 和 Claude Code 的全局指令与技能说明现在都要求助手在最终回复中用一行概括本轮召回。助手直接执行 `supermemory inject` 时也适用。
+- 简报区分命中、无命中、失败和跳过的来源，说明重试结果、是否采用及验证情况。按要求省略查询、记忆原文和私有标识。用户要求静默、输出格式不允许或后台运行时不加简报。
+- 重装时原位更新协议块，保留相邻的个人指令和其他工具的配置，避免重复添加空行。
+
+### 升级与限制
+
+更新安装目录后运行 `./install.sh --no-launchd`，再开启新会话。此命令保留现有定时任务。单独安装下方的 Python wheel 不会更新助手指令。
+
+简报由模型生成，仍可能漏报。客户端决定如何保存和展示历史，原始工具日志可能包含查询和输出。可按[客户端验收步骤](https://github.com/chaocai2001/super-memory/blob/v0.4.3/tests/recall_notices.md)检查。
+
+### Downloads
+
+- [中文视频 (MP4)](https://github.com/chaocai2001/super-memory/releases/download/v0.4.3/super-memory-quick-start.mp4) · [中文字幕 (SRT)](https://github.com/chaocai2001/super-memory/releases/download/v0.4.3/super-memory-quick-start.zh-CN.srt)
+- [English video (MP4)](https://github.com/chaocai2001/super-memory/releases/download/v0.4.3/super-memory-quick-start-en.mp4) · [English subtitles (SRT)](https://github.com/chaocai2001/super-memory/releases/download/v0.4.3/super-memory-quick-start-en.srt)
+
+[完整变更](https://github.com/chaocai2001/super-memory/compare/v0.4.2...v0.4.3)
+
 ## [0.4.2] - 2027-01-01
 
 [中文快速上手](https://github.com/chaocai2001/super-memory/blob/v0.4.2/QUICKSTART.zh-CN.md) · [English Quick Start](https://github.com/chaocai2001/super-memory/blob/v0.4.2/QUICKSTART.md)

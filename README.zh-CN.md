@@ -11,11 +11,11 @@
     <a href="promo/super-memory-quick-start.mp4"><img src="promo/super-memory-quick-start.gif" width="800" alt="Super Memory 中文快速上手，演示如何用上周的退款规则补充测试、从文档提炼清单，以及分享记忆时按指令删除敏感信息"></a>
   </video>
 </p>
-<p align="center"><a href="promo/super-memory-quick-start.mp4">▶ 播放有声视频 · 59 秒</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.2/super-memory-quick-start.mp4">下载视频 (MP4)</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.2/super-memory-quick-start.zh-CN.srt">中文字幕 (SRT)</a></p>
+<p align="center"><a href="promo/super-memory-quick-start.mp4">▶ 播放有声视频 · 59 秒</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.3/super-memory-quick-start.mp4">下载视频 (MP4)</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.3/super-memory-quick-start.zh-CN.srt">中文字幕 (SRT)</a></p>
 
 [30 秒简介](promo/super-memory-30s.mp4) · [查看动图](promo/super-memory-30s.gif)
 
-**v0.4.2** 的[快速上手视频](QUICKSTART.zh-CN.md)用 59 秒演示如何跨助手召回项目规则、分享记忆和订阅同事的记忆。[变更记录](CHANGELOG.md)
+**v0.4.3** 为 Codex、OpenCode、Kimi Code 和 Claude Code 增加召回简报指令，方便在最终回复里查看助手召回并采用了哪些记忆。[变更记录](CHANGELOG.md)
 
 **每次开新会话，你的 AI agent 就失忆一次；换个 harness，记忆直接归零；而平台内置的记忆，你又看不见、改不了、带不走。**
 
@@ -165,6 +165,8 @@ cd super-memory
 | 「之前我们讨论的 MCP 方案是什么」 | `inject` 召回相关记忆页 |
 | 「记住：这个项目统一用 pnpm」 | 写入 wiki 对应页面 |
 | 「消化积压 / 沉淀记忆」 | 跑一轮 pending → apply |
+
+召回后，可在最终回复里找一行 **super-memory** 简报，例如「super-memory · 2 次，首次无命中，重试命中测试约定（2026-05-03），已采用推荐命令并在本地验证」。首批结果也可能出现在进度里。用户要求静默、输出格式不允许或后台运行时省略简报。各客户端自行控制历史与展示，无法保证跨端去重或永久保留。已有安装可运行 `./install.sh --no-launchd` 刷新模板并开启新会话，保留现有调度。
 
 终端直接查看记忆：
 

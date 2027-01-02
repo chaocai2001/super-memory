@@ -171,16 +171,18 @@ print('{"sessions":[]}')
         self.assertEqual(self.read_calls(self.worker_calls), [])
 
     def test_empty_pending_starts_no_worker(self) -> None:
-        self.record_worker(self.bin / "opencode", "opencode")
-        self.record_worker(self.bin / "codex", "codex")
+        workers = ("codex", "opencode", "kimi", "claude")
+        for worker in workers:
+            self.record_worker(self.bin / worker, worker)
         self.env["SM_DIGEST_WORKER"] = "opencode"
         self.env["SM_TEST_PENDING"] = json.dumps({"sessions": [], "deferred_sessions": 2})
-        for script in ("digest.sh", "digest_opencode.sh", "digest_codex.sh"):
+        for script in ("digest.sh", *(f"digest_{worker}.sh" for worker in workers)):
             with self.subTest(script=script):
                 result = self.run_script(script)
                 self.assert_success(result)
                 self.assertIn("skip", result.stdout)
                 self.assertEqual(self.read_calls(self.worker_calls), [])
+                self.assertTrue(all(args[0] in {"sync", "pending"} for args in self.read_calls(self.pending_calls)))
 
     def test_explicit_opencode_path_with_spaces_overrides_path_and_home(self) -> None:
         explicit = self.record_worker(self.root / "custom tools/opencode binary", "explicit")

@@ -11,11 +11,11 @@ This README covers installation, configuration and troubleshooting for coding ag
     <a href="promo/super-memory-quick-start-en.mp4"><img src="promo/super-memory-quick-start-en.gif" width="800" alt="Super Memory Quick Start in English. See how an agent uses saved rules to write tests, creates a release checklist and removes an order number on request before sharing memories."></a>
   </video>
 </p>
-<p align="center"><a href="promo/super-memory-quick-start-en.mp4">▶ Watch with sound · 59 sec</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.2/super-memory-quick-start-en.mp4">Download video (MP4)</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.2/super-memory-quick-start-en.srt">English subtitles (SRT)</a></p>
+<p align="center"><a href="promo/super-memory-quick-start-en.mp4">▶ Watch with sound · 59 sec</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.3/super-memory-quick-start-en.mp4">Download video (MP4)</a> · <a href="https://github.com/chaocai2001/super-memory/releases/download/v0.4.3/super-memory-quick-start-en.srt">English subtitles (SRT)</a></p>
 
 [30-second overview](promo/super-memory-30s-en.mp4) · [Animated preview](promo/super-memory-30s-en.gif)
 
-**v0.4.2** refreshes the [59-second Quick Start videos](QUICKSTART.md). See how to recall project rules across agents, share memories and subscribe to a teammate’s memories. [Changelog](CHANGELOG.md)
+**v0.4.3** asks Codex, OpenCode, Kimi Code and Claude Code to summarize memory recall in the final reply so you can see what informed the answer. [Changelog](CHANGELOG.md)
 
 **Every new session, your AI agent forgets everything. Switch harnesses, and your memory resets to zero. And platform-built-in memory? You can't see it, edit it, or take it with you.**
 
@@ -166,6 +166,8 @@ After installation, **just use codex / opencode / Kimi Code / Claude Code normal
 | "之前我们讨论的 MCP 方案是什么" (what was the MCP approach we discussed) | `inject` recalls the relevant memory pages |
 | "记住：这个项目统一用 pnpm" (remember: this project uses pnpm) | Writes it into the corresponding wiki page |
 | "消化积压 / 沉淀记忆" (digest the backlog) | Runs a round of pending → apply |
+
+After a recall, look for a short **super-memory** line in the final reply. For example, “super-memory · 2 attempts · no match, then a hit on test conventions (2026-05-03) · used the recommended test command, verified locally.” A progress update may cover the first batch. The agent omits notices for silent requests, incompatible output formats and background jobs. Clients control history and display, so retention and deduplication across clients can vary. To refresh existing templates without changing the schedule, run `./install.sh --no-launchd` and start a new chat.
 
 Inspect memory directly from the terminal:
 
